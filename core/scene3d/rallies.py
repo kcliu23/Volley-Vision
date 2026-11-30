@@ -31,8 +31,10 @@ BACK_GAP_S = 2.5               # s: high flights this close before a rally's sta
 END_GAP_S = 1.5                # s: the ball gone this long and back only low: the rally ended before the hole
 DEAD_LOW_M = 1.5               # m: the ball below this ...
 DEAD_LOW_S = 1.5               # s: ... for this long is dead (rolling, held), not in play
-REST_S = 3.0                   # s: the next rally starts no sooner than this after one ends (the ball
-                               #   thrown back to the server is not a rally)
+REST_S = 5.0                   # s: the next rally starts no sooner than this after one ends (the ball
+                               #   thrown back to the server is not a rally). full_rally_test: real gaps
+                               #   >= 8.8 s; 5 s drops 3 throw-backs, moves no real start (7 s did:
+                               #   a late-detected end then ate the next serve)
 NET_UNSURE_M = 1.5             # m: a landing this close to the net: its side from the last flight (over or not)
 CARRY_FROM_Z = 1.5             # m: a rally's last arc ending this low and falling is carried to the floor ...
 CARRY_MAX_S = 0.6              # s: ... if it gets there within this
