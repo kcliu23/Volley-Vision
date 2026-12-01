@@ -1,0 +1,5 @@
+{
+ "final": {"near": 23, "far": 11},
+ "serve_side": {"5198": "near", "6232": "near", "22019": "far"},
+ "source": "you, Dec 1: final score 11:23 (near won 23); these serves checked by eye in tools.review"
+}
