@@ -1,5 +1,48 @@
 {
- "final": {"near": 23, "far": 11},
- "serve_side": {"5198": "near", "6232": "near", "22019": "far"},
- "source": "you, Dec 1: final score 11:23 (near won 23); these serves checked by eye in tools.review"
+ "final": {
+  "near": 23,
+  "far": 11
+ },
+ "serve_side": {
+  "3156": "near",
+  "5198": "near",
+  "6232": "near",
+  "7430": "far",
+  "8863": "near",
+  "10580": "near",
+  "11963": "near",
+  "12787": "near",
+  "15850": "near",
+  "17834": "near",
+  "20061": "near",
+  "21387": "near",
+  "22019": "far",
+  "23029": "far",
+  "24084": "far",
+  "25070": "far",
+  "26044": "near",
+  "26816": "far",
+  "28264": "near",
+  "28985": "far",
+  "31395": "near",
+  "32521": "near",
+  "34241": "near",
+  "34951": "far",
+  "35723": "near",
+  "37846": "near",
+  "38734": "near",
+  "39670": "near",
+  "40527": "near",
+  "41462": "near",
+  "42506": "near",
+  "43468": "far",
+  "44782": "near",
+  "45773": "far"
+ },
+ "source": "you, Dec 1: final score 11:23 (near won 23); checked_by_eye: serves you checked in tools.review. The rest: the players behind the end line at your serve mark (server_sides, Dec 1), frozen here so the reference doesn't move when the serve reading in the code changes. Unsure (the ball's direction disagrees): 3156, 26816, 34951, 42506",
+ "checked_by_eye": [
+  5198,
+  6232,
+  22019
+ ]
 }
