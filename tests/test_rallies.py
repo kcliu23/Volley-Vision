@@ -45,3 +45,12 @@ def test_serve_dir_from_the_flight_over_the_net():
     assert _serve_dir(flights, fr, 95, 60.0) == -1                              # near served
     assert _serve_dir(flights, {f: [-x, y, z] for f, (x, y, z) in fr.items()}, 95, 60.0) == 1
     assert _serve_dir(flights, fr, 400, 60.0) is None                           # no flight near the start
+
+
+def test_impossibly_fast_serve_touch_starts_nothing():
+    b = B(arc(0, 80, -10, -9, top=0.3, z0=1.5))                     # low ball: only a serve touch starts it
+    T = [{"frame": 0, "kind": "serve", "side": -1}]
+    b["flights"][0]["speed_start_mps"] = 12.0
+    assert len(find_rallies(b, T)) == 1
+    b["flights"][0]["speed_start_mps"] = 84.5                       # 3D noise, not a serve
+    assert find_rallies(b, T) == []
