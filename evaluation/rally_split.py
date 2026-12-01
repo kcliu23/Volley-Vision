@@ -88,10 +88,11 @@ def run(game: str, split: int, others: list[str], out: str, variants=("v1", "+to
             print(line(name, J))
             if detail:
                 print(f"      missed {[s for s, _ in J['missed']]}  fake {[f for f, _ in J['fake']]}")
-            T = tot.setdefault(name, {"fake": []})
+            T = tot.setdefault(name, {"fake": [], "rallies": []})
             for k in ("found", "n_true", "play_kept", "play", "dead_cut", "dead", "end_ok", "end_n"):
                 T[k] = T.get(k, 0) + J[k]
             T["fake"] += J["fake"]
+            T["rallies"] += [r for r in R if lo <= r[0] < hi]      # the test half's rallies (both halves: all)
     print("both halves")
     for name, T in tot.items():
         print(line(name, T))
