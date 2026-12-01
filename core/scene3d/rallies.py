@@ -43,6 +43,9 @@ NET_CROSS_START = True         # a high flight that clears the net starts play l
                                #   a serve out after one touch) are kept. Off: the old rule.
 NET_CROSS_POINTS = 10          # [guess] ... when the 3D fit of that flight has this many points (a
                                #   6-point fit "clearing" the tape by 0.0 m was a ball thrown back)
+MAX_SERVE_MPS = 35.0           # a "serve" touch whose flight starts faster than this is 3D noise, not a
+                               #   serve (fastest real serves ~30 m/s). full_rally_test: drops the 84 m/s
+                               #   fake at 19,318; a real serve fit at 99.8 m/s is still found (its flight)
 
 
 @dataclass
@@ -223,6 +226,8 @@ def find_rallies(B: dict, touches: list, servers=None) -> list[Rally]:
     fr = {int(k): v["xyz"] for k, v in B["frames"].items()}
     fps = float(B.get("fps") or 60.0)
     flights = sorted(B["flights"], key=lambda F: F["f0"])
+    touches = [t for t in touches if t.get("kind") != "serve" or not any(
+        abs(F["f0"] - t["frame"]) <= 6 and (F.get("speed_start_mps") or 0) > MAX_SERVE_MPS for F in flights)]
     out = []
     keep_short = set()
     for start, land_f, f1, fl, crossed in _rally_spans(fr, flights, touches, fps):
