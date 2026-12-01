@@ -24,8 +24,11 @@ from core.rally.pass_a import tape_y
 
 WINDOW_S = 0.5           # s: one row per window
 CONTEXT_S = (1.0, 3.0)   # s: each feature also averaged over +- these (centred)
-JOIN_GAP_S = 1.0         # [guess] in-play runs this close are one rally (a ball out of the picture)
-MIN_RALLY_S = 2.0        # [guess] shorter runs aren't rallies (the shortest marked: 157 frames)
+JOIN_GAP_S = 3.0         # in-play runs this close are one rally (a ball out of the picture). Dec 1,
+                         #   evaluation.rally_split: 1 s cut long rallies in pieces (fakes 6 -> 3 at
+                         #   3 s); real gaps between rallies are >= 8.8 s; 5 s glued throw-backs on
+MIN_RALLY_S = 0.5        # shorter runs aren't rallies. Was 2 s: dropped real 1.0 s / 1.8 s rallies
+                         #   (a serve error); 0.5 s = one window, so every run counts
 SNAP_S = 2.0             # [guess] a rule edge this close to a v1 edge replaces it (picked once, not tuned)
 
 BALL = ["seen", "high", "over_tape", "speed", "turns"]

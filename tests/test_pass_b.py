@@ -8,12 +8,12 @@ def test_window_labels_half_rule():
     assert lab.tolist() == [0, 1, 1, 1, 0, 0]
 
 
-def test_to_rallies_joins_gaps_and_drops_short():
+def test_to_rallies_joins_gaps_keeps_short():
     fps = 20                                                              # 10 frames per window
-    p = np.array([0, 1, 1, 1, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0])
-    # windows 1-4 and 6-7: gap of 1 window (0.5 s) joined -> frames 10..79 (3.5 s);
-    # window 12 alone: 0.5 s < MIN_RALLY_S, dropped
-    assert pass_b.to_rallies(p, fps, n=170) == [(10, 79)]
+    p = np.array([0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0])
+    # windows 1-4 and 10-11: gap of 5 windows (2.5 s <= JOIN_GAP_S) joined -> frames 10..119;
+    # window 19 alone: 7 windows (3.5 s) later, its own rally (0.5 s >= MIN_RALLY_S)
+    assert pass_b.to_rallies(p, fps, n=210) == [(10, 119), (190, 199)]
 
 
 def test_features_shape_and_unknown_people():
