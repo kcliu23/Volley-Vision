@@ -1,5 +1,5 @@
 """Rallies and the score (core.scene3d.rallies)."""
-from core.scene3d.rallies import find_rallies, score
+from core.scene3d.rallies import _serve_dir, find_rallies, score
 
 
 def B(points, chains=None, fps=60.0):
@@ -37,3 +37,11 @@ def test_pieces_join_until_the_floor_and_next_serve_decides():
     assert len(r) == 2 and r[0].f0 == 0 and r[0].winner == 1        # the far team serves next: they won it
     rows = score(r)
     assert (rows[-1]["near"], rows[-1]["far"]) == (0, 2)
+
+
+def test_serve_dir_from_the_flight_over_the_net():
+    fr = {f: [-8.0 + 0.1 * (f - 100), 0.0, 2.5] for f in range(100, 160)}       # near end -> far
+    flights = [{"f0": 100, "f1": 159, "net_crossing": {"clears_net_by_m": 0.5}}]
+    assert _serve_dir(flights, fr, 95, 60.0) == -1                              # near served
+    assert _serve_dir(flights, {f: [-x, y, z] for f, (x, y, z) in fr.items()}, 95, 60.0) == 1
+    assert _serve_dir(flights, fr, 400, 60.0) is None                           # no flight near the start
