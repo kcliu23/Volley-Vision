@@ -206,6 +206,16 @@ def _rally_spans(fr: dict, flights: list, touches: list, fps: float) -> list:
     return out
 
 
+def _serve_dir(flights: list, fr: dict, f0: int, fps: float) -> int | None:
+    """The serving team from the ball: the first flight over the net from the rally's start (within
+    2 s) moves away from the server. -1 near, +1 far, None: no such flight."""
+    F = next((F for F in flights if f0 - 10 <= F["f0"] <= f0 + 2 * fps and F.get("net_crossing")), None)
+    ks = [k for k in range(F["f0"], F["f1"] + 1) if k in fr] if F else []
+    if len(ks) < 2:
+        return None
+    return -1 if fr[ks[-1]][0] > fr[ks[0]][0] else 1
+
+
 def find_rallies(B: dict, touches: list, servers=None) -> list[Rally]:
     """B: ball3d.json; touches: touches.json["touches"]; servers: optional (poses, cam) to find the
     serving team from the players (server_sides), which then decides each rally's winner (the
@@ -264,6 +274,7 @@ def find_rallies(B: dict, touches: list, servers=None) -> list[Rally]:
     if servers is not None:
         poses, cam = servers
         for r, side in zip(out, server_sides(out, poses, cam, fps)):
+            side = _serve_dir(flights, fr, r.f0, fps) or side   # the serve's flight over the net first
             if side is not None:
                 r.serve_side = side
         for a, b in zip(out[:-1], out[1:]):              # the winner serves next: from the players, that's
