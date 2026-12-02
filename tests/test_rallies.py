@@ -47,6 +47,13 @@ def test_serve_dir_from_the_flight_over_the_net():
     assert _serve_dir(flights, fr, 400, 60.0) is None                           # no flight near the start
 
 
+def test_given_span_snaps_to_serve_and_finds_landing():
+    pts = arc(100, 200, -10, 5)                                     # served, lands in on the far side
+    T = [{"frame": 100, "kind": "serve", "side": -1}]
+    r = find_rallies(B(pts), T, spans=[(80, 229)])                  # learned edges are off by windows
+    assert (r[0].f0, r[0].f1, r[0].end, r[0].winner) == (100, 200, "in", -1)
+
+
 def test_impossibly_fast_serve_touch_starts_nothing():
     b = B(arc(0, 80, -10, -9, top=0.3, z0=1.5))                     # low ball: only a serve touch starts it
     T = [{"frame": 0, "kind": "serve", "side": -1}]

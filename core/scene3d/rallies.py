@@ -46,6 +46,7 @@ NET_CROSS_POINTS = 10          # [guess] ... when the 3D fit of that flight has 
 MAX_SERVE_MPS = 35.0           # a "serve" touch whose flight starts faster than this is 3D noise, not a
                                #   serve (fastest real serves ~30 m/s). full_rally_test: drops the 84 m/s
                                #   fake at 19,318; a real serve fit at 99.8 m/s is still found (its flight)
+SERVE_SNAP_S = 1.0             # [guess] s: a given rally's start moves to a serve touch this close
 
 
 @dataclass
@@ -209,6 +210,25 @@ def _rally_spans(fr: dict, flights: list, touches: list, fps: float) -> list:
     return out
 
 
+def _given_spans(spans: list, fr: dict, flights: list, touches: list, fps: float) -> list:
+    """_rally_spans' tuples for rallies found elsewhere (core.rally.pass_b, edges +- a window): the
+    start moves to a serve touch within SERVE_SNAP_S; the landing is the first floor-low 3D point
+    after which the ball never goes back up UP_AFTER_M inside the rally."""
+    out = []
+    for a, b in spans:
+        sv = [t["frame"] for t in touches if t.get("kind") == "serve" and abs(t["frame"] - a) <= SERVE_SNAP_S * fps]
+        start = min(sv, key=lambda f: abs(f - a)) if sv else a
+        ks = [f for f in range(start, b + 1) if f in fr]
+        land_f, top = None, 0.0
+        for f in reversed(ks):                            # top: the highest point after f
+            if fr[f][2] <= FLOOR_Z and top < UP_AFTER_M:
+                land_f = f
+            top = max(top, fr[f][2])
+        end = land_f if land_f is not None else (ks[-1] if ks else b)
+        out.append((start, land_f, end, [G for G in flights if G["f1"] >= start and G["f0"] <= end], True))
+    return out
+
+
 def _serve_dir(flights: list, fr: dict, f0: int, fps: float) -> int | None:
     """The serving team from the ball: the first flight over the net from the rally's start (within
     2 s) moves away from the server. -1 near, +1 far, None: no such flight."""
@@ -219,10 +239,11 @@ def _serve_dir(flights: list, fr: dict, f0: int, fps: float) -> int | None:
     return -1 if fr[ks[-1]][0] > fr[ks[0]][0] else 1
 
 
-def find_rallies(B: dict, touches: list, servers=None) -> list[Rally]:
+def find_rallies(B: dict, touches: list, servers=None, spans=None) -> list[Rally]:
     """B: ball3d.json; touches: touches.json["touches"]; servers: optional (poses, cam) to find the
     serving team from the players (server_sides), which then decides each rally's winner (the
-    winner serves next) ahead of where the ball landed."""
+    winner serves next) ahead of where the ball landed. spans: [(f0, f1)] rallies found elsewhere
+    (the learned finder): then only the landing, serve and winner come from here."""
     fr = {int(k): v["xyz"] for k, v in B["frames"].items()}
     fps = float(B.get("fps") or 60.0)
     flights = sorted(B["flights"], key=lambda F: F["f0"])
@@ -230,7 +251,8 @@ def find_rallies(B: dict, touches: list, servers=None) -> list[Rally]:
         abs(F["f0"] - t["frame"]) <= 6 and (F.get("speed_start_mps") or 0) > MAX_SERVE_MPS for F in flights)]
     out = []
     keep_short = set()
-    for start, land_f, f1, fl, crossed in _rally_spans(fr, flights, touches, fps):
+    found = _rally_spans(fr, flights, touches, fps) if spans is None else _given_spans(spans, fr, flights, touches, fps)
+    for start, land_f, f1, fl, crossed in found:
         if crossed:
             keep_short.add(start)
         tc = [t for t in touches if start - 6 <= t["frame"] <= f1]

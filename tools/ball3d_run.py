@@ -153,17 +153,26 @@ def write_touches(path, flights, frames, uv, T, fps, cam, poses, plabels, stem, 
     print(f"[ball3d] {stem}: {len(out)} touches, toucher found for {seen} ({named} with a number)  →  {path}")
 
 
-def rally_rows(d: Path, sfx: str, stem: str) -> list[dict]:
-    """The rallies.json rows from the saved 3D, without writing anything (evaluations use this)."""
+def rally_rows(d: Path, sfx: str, stem: str, rule: bool = False) -> list[dict]:
+    """The rallies.json rows from the saved 3D, without writing anything (evaluations use this).
+    Rallies from the learned finder (core.rally.pass_b); rule=True, or no trained model: the rule."""
+    from core.rally import pass_b
     from core.scene3d.rallies import find_rallies, score
     B = json.load(open(d / f"ball3d{sfx}.json"))
     T = json.load(open(d / f"touches{sfx}.json"))["touches"]
-    servers = None
+    servers, cam, poses = None, None, None
     cp = Path("data/cameras") / f"{stem}.json"
-    if (d / "pose.json").exists() and cp.exists():         # the serving team from the players
+    if cp.exists():
         from core.geometry.camera import Camera
-        servers = (json.load(open(d / "pose.json"))["frames"], Camera.load(cp))
-    return score(find_rallies(B, T, servers))
+        cam = Camera.load(cp)
+    if (d / "pose.json").exists():
+        poses = json.load(open(d / "pose.json"))["frames"]
+    if poses is not None and cam is not None:             # the serving team from the players
+        servers = (poses, cam)
+    spans = None if rule else pass_b.find(d, sfx, cam, poses)
+    if spans is None and not rule:
+        print(f"[ball3d] {stem}: no {pass_b.MODEL} (python -m tools.train_rally_finder): rallies from the rule")
+    return score(find_rallies(B, T, servers, spans))
 
 
 def write_rallies(d: Path, sfx: str, stem: str):  # also: python -m tools.rallies <video> (no 3D rerun)
