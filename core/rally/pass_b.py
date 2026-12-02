@@ -9,8 +9,10 @@ seconds around it (play is a few seconds long; one window alone can't tell a tos
 
 A gradient-boosted tree gives P(in play) per window; runs above 0.5 become rallies (short gaps
 joined, short runs dropped). Scored by evaluation.rally_v1 against the rule (core/scene3d/rallies.py)
-with evaluation.rallies_eval.judge. Not wired into main.py: it has to beat the rule on a full game
-it never saw first, and only one full game is labeled (Nov 20).
+with evaluation.rallies_eval.judge, and evaluation.rally_split (one game split in halves). The
+pipeline's rally finder since Dec 1 (tools.ball3d_run.rally_rows), with touches + 3D added
+(touch3d_rows): it beat the rule on full_rally_test's halves (33/34 found, 3 fakes vs 32/34, 5).
+Trained once on your marks: python -m tools.train_rally_finder -> models/rally_finder.joblib.
 
 Pose caveat: on full games pose only runs where pass A thought play might be, so "no people"
 partly means "pass A said dead". That leaks the pipeline's own guess into the features; the people
@@ -18,9 +20,12 @@ features are NaN (unknown) there, not zero, so the trees can't read "no pose" as
 """
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 
-from core.rally.pass_a import tape_y
+from core.rally.pass_a import tape_y, track_positions
 
 WINDOW_S = 0.5           # s: one row per window
 CONTEXT_S = (1.0, 3.0)   # s: each feature also averaged over +- these (centred)
@@ -31,6 +36,7 @@ MIN_RALLY_S = 0.5        # shorter runs aren't rallies. Was 2 s: dropped real 1.
                          #   (a serve error); 0.5 s = one window, so every run counts
 SNAP_S = 2.0             # [guess] a rule edge this close to a v1 edge replaces it (picked once, not tuned)
 
+MODEL = Path("models/rally_finder.joblib")   # python -m tools.train_rally_finder
 BALL = ["seen", "high", "over_tape", "speed", "turns"]
 PEOPLE = ["people", "move_med", "move_p90"]
 
@@ -157,3 +163,42 @@ def snap_edges(v1: list[tuple[int, int]], rule: list[tuple[int, int]], fps: floa
             b = r1 if abs(r1 - b) <= snap else b
         out.append((a, b))
     return out
+
+
+def touch3d_rows(d: Path, sfx: str, n: int, fps: float) -> np.ndarray:
+    """Per window: touches, serve touches, 3D ball seen (fraction of frames), 3D highest point (m),
+    each also averaged over CONTEXT_S. From <d>/touches<sfx>.json and ball3d<sfx>.json."""
+    w = max(1, int(round(WINDOW_S * fps)))
+    nw = (n + w - 1) // w
+    X = np.zeros((nw, 4))
+    X[:, 3] = np.nan
+    for t in json.load(open(d / f"touches{sfx}.json"))["touches"]:
+        i = t["frame"] // w
+        if i < nw:
+            X[i, 0] += 1
+            X[i, 1] += t.get("kind") == "serve"
+    for k, v in json.load(open(d / f"ball3d{sfx}.json"))["frames"].items():
+        i = int(k) // w
+        if i < nw:
+            X[i, 2] += 1 / w
+            X[i, 3] = np.nanmax([X[i, 3], v["xyz"][2]])
+    return np.hstack([X] + [_context(X, int(round(c / WINDOW_S))) for c in CONTEXT_S])
+
+
+def model():
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    return HistGradientBoostingClassifier(max_iter=200, learning_rate=0.05, max_leaf_nodes=15,
+                                          min_samples_leaf=20, random_state=0)
+
+
+def find(d: Path, sfx: str, cam, pose_frames: dict | None) -> list[tuple[int, int]] | None:
+    """The rallies [(f0, f1)] of the clip in d (track.json + touches/ball3d), or None: no trained model."""
+    if not MODEL.exists():
+        return None
+    import joblib
+
+    T = json.load(open(d / "track.json"))
+    pos, fps = track_positions(T), float(T["fps"])
+    X, _ = features(pos, fps, cam, float(T["height"]), pose_frames)
+    X = np.hstack([X, touch3d_rows(d, sfx, len(pos), fps)])
+    return to_rallies(joblib.load(MODEL).predict_proba(X)[:, 1], fps, len(pos))
