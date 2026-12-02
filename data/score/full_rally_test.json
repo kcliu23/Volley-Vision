@@ -4,7 +4,7 @@
   "far": 11
  },
  "serve_side": {
-  "3156": "near",
+  "3156": "far",
   "5198": "near",
   "6232": "near",
   "7430": "far",
@@ -21,28 +21,34 @@
   "24084": "far",
   "25070": "far",
   "26044": "near",
-  "26816": "far",
+  "26816": "near",
   "28264": "near",
   "28985": "far",
   "31395": "near",
   "32521": "near",
-  "34241": "near",
-  "34951": "far",
+  "34241": "far",
+  "34951": "near",
   "35723": "near",
   "37846": "near",
   "38734": "near",
   "39670": "near",
   "40527": "near",
   "41462": "near",
-  "42506": "near",
+  "42506": "far",
   "43468": "far",
   "44782": "near",
   "45773": "far"
  },
- "source": "you, Dec 1: final score 11:23 (near won 23); checked_by_eye: serves you checked in tools.review. The rest: the players behind the end line at your serve mark (server_sides, Dec 1), frozen here so the reference doesn't move when the serve reading in the code changes. Unsure (the ball's direction disagrees): 3156, 26816, 34951, 42506",
+ "source": "you, Dec 1: final score 11:23 (near won 23); checked_by_eye: serves you checked in tools.review. The rest: the players behind the end line at your serve mark (server_sides, Dec 1), frozen here so the reference doesn't move when the serve reading in the code changes. The 4 serves where ball and players disagreed (3156, 26816, 34951, 42506) checked by you, Dec 1; and 31395, 34241 (no ball flight, players only).",
  "checked_by_eye": [
+  3156,
   5198,
   6232,
-  22019
+  22019,
+  26816,
+  31395,
+  34241,
+  34951,
+  42506
  ]
 }
