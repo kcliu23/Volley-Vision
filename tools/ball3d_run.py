@@ -138,13 +138,13 @@ def write_touches(path, flights, frames, uv, T, fps, cam, poses, plabels, stem, 
                 p = r[0]
                 toucher = {"number": p["number"], "track": p["id"], "box": [round(float(v), 1) for v in p["box"]],
                            "d": p["d"], "feet": p.get("feet")}
-        side = None
-        if toucher and isinstance(toucher["number"], int):
+        side = None                       # the ball's side beats the toucher's feet: full_rally_test, 90 touches
+        if toucher and isinstance(toucher["number"], int):   # with your player numbers: ball 86 right, feet 81
             side = -1 if toucher["number"] <= 6 else 1
-        elif toucher and toucher.get("feet"):
-            side = -1 if toucher["feet"][0] < 0 else 1
         elif X is not None:
             side = -1 if X[0] < 0 else 1
+        elif toucher and toucher.get("feet"):
+            side = -1 if toucher["feet"][0] < 0 else 1
         out.append({"frame": int(t), "kind": kind, "time_s": round(float(T[t] / fps if T is not None else t / fps), 3),
                     "xyz": X, "side": side, "toucher": toucher})
     json.dump({"schema": "vv-touches/1", "clip": stem, "touches": out}, open(path, "w"), indent=1)
