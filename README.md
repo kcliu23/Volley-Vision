@@ -4,6 +4,10 @@
 cuts the dead time out, tells who won each point, and counts serves and receptions per team, zone
 and player. All from one camera behind the court.
 
+![One rally: the video with the ball tracked, next to the same ball in the 3D viewer](assets/readme/rally_demo.gif)
+
+*One rally from a phone behind the court. Left: the tracked ball and its trail. Right: the same ball rebuilt in 3D, in the interactive viewer (`ball3d_view.html`), with its height in metres.*
+
 ![One full game: your marks, the learned rally finder and the old rule chain](assets/readme/rally_timeline.png)
 
 ## What it does
