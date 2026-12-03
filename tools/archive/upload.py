@@ -4,7 +4,7 @@ import glob
 import random
 import time
 
-rf = Roboflow(api_key="6BezSMC6wWscvbI535Zu")
+rf = Roboflow(api_key=os.environ["ROBOFLOW_API_KEY"])   # never commit the key: export it in your shell
 
 workspaceId = "laundry"
 projectId = "volleyball-lcy2z"
