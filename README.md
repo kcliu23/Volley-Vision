@@ -6,9 +6,11 @@ and player. All from one camera behind the court.
 
 ![One rally: the video with the ball tracked, next to the same ball in the 3D viewer](assets/readme/rally_demo.gif)
 
-*One rally from a phone behind the court. Left: the tracked ball and its trail. Right: the same ball rebuilt in 3D, in the interactive viewer (`ball3d_view.html`), with its height in metres.*
+*One rally from a phone behind the court. Left: the ball and a ring at each touch. Right: the same ball rebuilt in 3D, in the interactive viewer (`ball3d_view.html`), with its height in metres. Ball and touches from hand-checked labels (`python -m tools.labeled`), so the demo shows the 3D at its best; the fully automatic numbers are under Accuracy.*
 
 ![One full game: your marks, the learned rally finder and the old rule chain](assets/readme/rally_timeline.png)
+
+*A full game (13 minutes): each bar is a rally. Fully automatic.*
 
 ## What it does
 
@@ -40,6 +42,8 @@ and player. All from one camera behind the court.
    player and a zone.
 
 ![One rally in 3D: the ball's flights and the touches between them](assets/readme/rally_3d.png)
+
+*The demo rally above, from the side and from above: serve, pass, set, attack, block, dig.*
 
 ## Requirements
 
