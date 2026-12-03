@@ -1,28 +1,41 @@
 # VolleyVision
 
-**Volleyball analytics from a single phone video.** VolleyVision follows the ball through every
-rally, finds each touch, rebuilds the ball's flight in 3D, and identifies the players, all from one
-camera behind the court.
+**Volleyball analytics from a single phone video.** VolleyVision finds every rally in a full game,
+cuts the dead time out, tells who won each point, and counts serves and receptions per team, zone
+and player. All from one camera behind the court.
+
+![One full game: your marks, the learned rally finder and the old rule chain](assets/readme/rally_timeline.png)
 
 ## What it does
 
 | | |
 |---|---|
-| **Ball tracking** | Finds the ball in every frame, through blur, occlusion and screen-recording glitches; on the ball in about 95% of frames on held-out test clips. |
-| **Touch detection** | Splits each rally into flights and finds the touches between them: serve, pass, set, hit, block, dig. |
-| **3D ball flight** | Turns the 2D track into the ball's path in metres: height, speed, apex, net clearance, where it lands. |
-| **Players** | Body pose for everyone on court, including servers behind the far baseline, and player numbering with re-identification guesses. |
-| **Outputs** | An overlay video, an interactive 3D viewer, and JSON for your own analysis. |
+| **Rallies** | Finds each rally's start and end in a full game and cuts the dead time out (`rallies.mp4`). |
+| **Points** | Who served each rally and who won it, with the running score. |
+| **Stats** | Per team: points won on serve, receptions by zone 1-6, touch counts. Per player (with player numbers): receptions and touches. |
+| **Ball tracking** | Finds the ball in every frame, through blur, occlusion and screen-recording glitches. |
+| **Touches** | Splits each rally into flights and the touches between them: serve, pass, set, hit, block, dig. |
+| **3D ball flight** | The ball's path in metres: height, speed, net clearance, where it lands. |
+
+![Serve receptions by zone, one game](assets/readme/receptions_by_zone.png)
 
 ## How it works
 
 1. **2D ball tracking.** A multi-frame ball finder (WASB) proposes candidates on every frame, YOLO
-   confirms them on small crops, and a physics-aware linker picks one consistent path for the clip.
+   confirms them on small crops, and a physics-aware linker picks one consistent path.
 2. **Court calibration.** Click a few court landmarks once per camera position; the camera's
    position and lens are solved from them.
-3. **People.** A pose model tracks every player, with a zoomed pass on the far court.
+3. **People.** A pose model tracks every player (with a zoomed pass on the far court), and
+   re-identification keeps their numbers.
 4. **3D reconstruction.** Each rally is fitted as a chain of physical flights (gravity, air drag,
-   true frame timing), joined at the touches and anchored to the player who touched the ball.
+   true frame timing), joined at the touches.
+5. **Rallies.** A learned model (gradient-boosted trees) decides "in play or dead" for every half
+   second, from the 2D ball, the players' movement, the touches and the 3D ball together. Rules
+   then read the serve, the landing and the winner inside each rally (the winner serves next).
+6. **Stats.** Each touch gets a type (the cheapest sequence the volleyball rules allow), a team, a
+   player and a zone.
+
+![One rally in 3D: the ball's flights and the touches between them](assets/readme/rally_3d.png)
 
 ## Requirements
 
@@ -41,48 +54,61 @@ pip install numba            # optional: about 3.5x faster 3D fitting
 # 1. Calibrate the court (once per camera position)
 python -m tools.calibrate_court videos/match.mov
 
-# 2. Track, find people, reconstruct in 3D, and build the viewer
-python -m main videos/match.mov
-
-# 3. Optional: the overlay videos too
+# 2. Track, find people, rebuild the 3D, find the rallies (+ --video: the cut video)
 python -m main videos/match.mov --video
+
+# 3. Stats
+python -m tools.events videos/match.mov
 ```
 
 Results land in `output/<clip>/`:
 
 | File | What it is |
 |---|---|
+| `rallies.mp4`, `rallies.json` | The rallies back to back, dead time cut, with the score; each rally's start, end, serving team and winner |
+| `stats.json`, `events.json` | The stats, and one row per touch (rally, team, player, type, zone) |
 | `ball3d_view.html` | Interactive 3D view of every rally; open it in a browser |
-| `ball3d.mp4` | The video with the ball's 3D track and height (with `--video`) |
-| `tracked.mp4` | The video with the 2D ball track and touches (with `--video`) |
-| `rallies.mp4`, `rallies.json` | The rallies back to back, dead time cut, with the score (with `--video`); each rally's start, end and winner |
-| `ball3d.json` | The ball in metres for every frame, plus per-flight speed, apex and net crossing |
-| `track.json`, `contacts.json` | The 2D track and the touches |
+| `tracked.mp4`, `ball3d.mp4` | The video with the 2D ball track and touches, and with the 3D ball (with `--video`) |
+| `track.json`, `ball3d.json`, `touches.json` | The 2D track, the ball in metres, and the touches |
 
 A 22-second clip takes a few minutes on an Apple-silicon Mac; most of it is pose estimation.
 
 ## Labeling your own clips
 
 Labels improve accuracy and train the models. One command walks a clip through every step:
-court, people, player numbers, ball and touches, then the 3D built from your labels (the same
-viewer and video as the automatic run, the player in action tagged) and a list of frames worth re-checking.
+court, people, player numbers, ball and touches, then a list of frames worth re-checking.
 
 ```bash
 python -m tools.annotate videos/match.mov
 python -m tools.check_labels match --summary
+python -m tools.todo                       # which clips still need labeling
+```
+
+For full games, mark the serves and the rally ends in `python -m tools.review`, then retrain the
+rally finder on every labeled game:
+
+```bash
+python -m tools.train_rally_finder full_game_1 full_game_2 holdout1 ...
 ```
 
 Clips in `holdout/` are test clips: they are scored, never trained on.
 
 ## Accuracy
 
-Measured on 10 held-out clips with every frame checked by hand:
+Honest numbers, and where it is still weak. One full game (34 rallies) is labeled so far, so the
+game-level numbers are a first reading, not a proof.
 
-| | |
-|---|---|
-| Ball found within one ball-width | about 95% of frames |
-| Touches found | 96% |
-| 3D ball within reach of a player at hits and sets | 97% and 90% |
+| | | How it was measured |
+|---|---|---|
+| Ball found within one ball-width | about 95% of frames | 10 held-out clips, every frame checked |
+| Touches found | 96% | same 10 clips |
+| Rallies found | 33 of 34, 3 false rallies (old rule chain: 32 of 34, 5) | one game split in halves; the model never saw the half it was scored on |
+| Dead time cut | 97% | same |
+| Who won the point | 28 of 33 | against the real 23:11 final score |
+| Serving team, points won on serve | within a point or two per team | against the hand-checked serves |
+| Receptions found | 23 of 29 (8 false), team always right | against the hand-marked touches |
+| Reception zone | about 60% right | weak: the receiving player is picked wrong too often |
+| Receiving player | about 50% right | weak, same cause |
 
 Accuracy is best on raw recordings filmed from behind the baseline with the camera raised.
 Screen recordings and very low cameras make the 3D less certain near the net.
@@ -91,11 +117,12 @@ Screen recordings and very low cameras make the 3D less certain near the net.
 
 ```
 main.py         the whole pipeline for one clip
-core/           the library: ball tracking, geometry, people, 3D
-tools/          helpers: calibration, labeling, single steps, viewers
+core/           the library: ball tracking, geometry, people, 3D, rallies, events and stats
+tools/          helpers: calibration, labeling, single steps, viewers, training the rally finder
 evaluation/     benchmarks and accuracy checks
 tests/          unit tests and the 3D accuracy gate
 training/       model fine-tuning notebooks
+data/           hand labels (ball, touches, rallies, player numbers) and court calibrations
 ```
 
 ## Development
@@ -104,7 +131,6 @@ training/       model fine-tuning notebooks
 pip install -e ".[ml,dev]"
 pytest && ruff check .
 ```
-
 
 ## Acknowledgements
 
