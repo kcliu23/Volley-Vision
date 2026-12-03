@@ -197,6 +197,12 @@ const D = /*__DATA__*/null;
     tube.visible = false; l.userData.tube = tube;
     scene.add(l); scene.add(tube); arcs.set(f.id, l);
   });
+  // touches: an orange dot where the ball was touched, shown for TOUCH_S after it (a block that only nudges the ball shows too)
+  const TOUCH_S = 0.8, touchMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
+  const touchDots = (D.touches || []).map(t => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), touchMat);
+    m.position.set(t[1], t[2], t[3]); m.userData.f = t[0]; m.visible = false; scene.add(m); return m;
+  });
   const ballMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
   const ball = new THREE.Mesh(new THREE.SphereGeometry(0.14, 24, 16), ballMat); scene.add(ball);
 
@@ -296,6 +302,7 @@ const D = /*__DATA__*/null;
     } else {
       ball.visible = trail.visible = false; tag.hidden = true; hh.textContent = "–";
     }
+    touchDots.forEach(m => { m.visible = f >= m.userData.f && f < m.userData.f + TOUCH_S * D.fps; });
     const on = r ? r[4] : null;
     arcs.forEach((l, id) => { l.visible = (allBox.checked && id !== on); l.userData.tube.visible = id === on; });
     if (on !== lastOn) { rows.querySelectorAll("tr").forEach(tr => tr.classList.toggle("on", +tr.dataset.id === on)); lastOn = on; }

@@ -31,6 +31,8 @@ def build(stem: str, output: str = str(paths.OUTPUT), sfx: str = "") -> Path:
     keep = {i for i, f in enumerate(fl) if f["free_flight"]}
     frames = [[int(k)] + [round(v, 2) for v in fr["xyz"]] + [fr["flight"]]
               for k, fr in sorted(B["frames"].items(), key=lambda kv: int(kv[0])) if fr["flight"] in keep]
+    tp = Path(output) / stem / f"touches{sfx}.json"
+    touches = json.load(open(tp))["touches"] if tp.exists() else []
     R = cam.R
     data = {
         "clip": stem, "fps": B["fps"], "source": B.get("source", "track"),
@@ -45,6 +47,7 @@ def build(stem: str, output: str = str(paths.OUTPUT), sfx: str = "") -> Path:
                      "unsure": bool(f["depth_std_m"] > UNSURE_M or f.get("n_points", 99) < UNSURE_N)}
                     for i, f in enumerate(fl) if i in keep],
         "frames": frames,
+        "touches": [[t["frame"]] + [round(v, 2) for v in t["xyz"]] for t in touches if t.get("xyz")],
     }
     html = TEMPLATE.read_text().replace("/*__DATA__*/null", json.dumps(data, separators=(",", ":")))
     html = html.replace("__CLIP__", stem)
