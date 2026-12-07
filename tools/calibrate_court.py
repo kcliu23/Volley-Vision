@@ -27,6 +27,13 @@ antenna (on the sideline) crosses the top tape / the bottom band of the net, and
   e              contrast boost on / off: faint lines (far side) stand out
   Enter          save to data/cameras/<clip>.json     q / Esc  quit (asks to save if changed)
 
+Let Claude place the points first (new camera only; ~7 cents, needs ANTHROPIC_API_KEY):
+    python -m tools.calibrate_court videos/test74.mov --claude
+It guesses the 16 points, snaps the court onto the painted lines and pre-fills the points; you
+check the green lines, re-click what's off (u removes a point) and add line clicks. About 1 in 4
+come out within ~10 px; it prints whether the lines say it looks right. Still check: your clicks
+are 2-3 px. Measured in evaluation/claude_court.py.
+
 Re-solve saved calibrations from their clicked points (after a solver change; no window):
     python -m tools.calibrate_court holdout/holdout*.mov --resolve
 
@@ -53,6 +60,26 @@ BACK_BTN, NEXT_BTN = (10, 64, 200, 90), (210, 64, 400, 90)     # x1, y1, x2, y2 
 LEFT_KEYS = {63234, 65361, 2424832, 81}       # arrow left: macOS, Linux, Windows, (masked)
 RIGHT_KEYS = {63235, 65363, 2555904, 83}
 CAM_DIR = Path("data/cameras")
+CLAUDE_MODEL = "claude-opus-5-5"    # Sonnet was 3x further off (evaluation/claude_court.py)
+CLAUDE_LONG = 1568                  # picture's long edge sent to Claude, px
+CLAUDE_PROMPT = """A frame from a phone filming an indoor volleyball game, camera behind one end line, looking down the court.
+Give the pixel position (x right, y down, in THIS image, which is {w} x {h} px) of each court point below.
+"left"/"right" = as seen in the image. "near" = the half closer to the camera, "far" = the other half.
+- far/near end corner left/right: where the end line meets the sideline (floor)
+- far/near attack line left/right: where the attack line (3 m from the net) meets the sideline (floor)
+- centre line left/right: where the centre line under the net meets the sideline (floor), i.e. the foot of the net post line
+- net top left/right: where the top tape of the net meets the antenna
+- net bottom left/right: where the bottom band of the net meets the antenna
+- antenna top left/right: the tip of the antenna
+Careful:
+- The ANTENNAS are thin red-and-white striped rods fixed to the net, directly above the two sidelines. The net POSTS (the poles holding the net, often padded) stand about 1 m OUTSIDE the court: never use the posts.
+- So each net point lies straight above its sideline, and the floor points of the same side lie on one straight sideline going from far to near.
+- The volleyball lines can be faint; the floor may also have basketball lines (curves, keys): ignore those. The volleyball court is 18 m long and 9 m wide, the net in the middle.
+Use the painted lines of the volleyball court. If a point is outside the image or hidden, still estimate it but set visible=false."""
+CLAUDE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ORDER, "properties": {
+    n: {"type": "object", "additionalProperties": False, "required": ["x", "y", "visible"],
+        "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "visible": {"type": "boolean"}}}
+    for n in ORDER}}
 
 
 def background(video: str, n: int = 25):
@@ -87,6 +114,41 @@ def enhance(img):
     return cv2.cvtColor(L, cv2.COLOR_GRAY2BGR)
 
 
+def claude_guess(img, net: float):
+    """Claude's 16 court points on the picture, solved and snapped onto the painted lines.
+    Returns (points it saw, in full-size px, as the snapped camera draws them; lines found; their
+    median offset px). Doubtful when fewer than 6 lines are found or they sit 3+ px off."""
+    import base64
+
+    import anthropic
+    import cv2
+
+    from core.geometry.camera import refine_to_lines, solve
+    H, W = img.shape[:2]
+    s = CLAUDE_LONG / max(H, W)
+    small = cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+    b64 = base64.standard_b64encode(cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()).decode()
+    r = anthropic.Anthropic(default_headers={"Accept-Encoding": "gzip"}).messages.create(  # old Brotli breaks httpx's decoder
+        model=CLAUDE_MODEL, max_tokens=16000, thinking={"type": "adaptive"},
+        output_config={"effort": "high", "format": {"type": "json_schema", "schema": CLAUDE_SCHEMA}},
+        messages=[{"role": "user", "content": [
+            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b64}},
+            {"type": "text", "text": CLAUDE_PROMPT.format(w=small.shape[1], h=small.shape[0])}]}])
+    ans = json.loads(next(b.text for b in r.content if b.type == "text"))
+    pts = {n: (v["x"] / s, v["y"] / s) for n, v in ans.items() if v["visible"]}
+    cam = solve(pts, W, H, net)
+    quiet = lambda *x: None   # noqa: E731
+    try:
+        cam = refine_to_lines(cam, img, pts, net, log=quiet)
+    except Exception as e:                               # snapping is a bonus: keep the plain solve
+        print(f"[calibrate] snapping to the lines failed ({type(e).__name__}): Claude's points unsnapped")
+    off = refine_to_lines(cam, img, pts, net, radii=(), log=quiet).info["line_px"]
+    kp = keypoints(net)
+    guess = {n: tuple(round(float(c), 1) for c in cam.project([kp[n]])[0]) for n in pts}
+    guess = {n: uv for n, uv in guess.items() if 0 <= uv[0] < W and 0 <= uv[1] < H}
+    return guess, len(off), float(np.median(list(off.values()))) if off else float("inf")
+
+
 def resolve_saved(video: str):
     """Solve a saved calibration again from its clicked points and save it back."""
     from core.geometry.camera import Camera, check_net_height, solve
@@ -117,6 +179,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("video", nargs="+")
     ap.add_argument("--net", default="men", help="men (2.43 m), women (2.24 m), or a height in meters")
+    ap.add_argument("--claude", action="store_true", help="new camera: let Claude pre-fill the points (~7 cents)")
     ap.add_argument("--resolve", action="store_true", help="re-solve the saved calibration(s) from their points, no window")
     a = ap.parse_args()
     if a.resolve:
@@ -148,10 +211,25 @@ def main():
              for k, v in views.items()}
     state_view = {"boost": False}
     shown = small[False]
+    prefilled = False
+    if a.claude and (pts or lcl):
+        print(f"[calibrate] {stem}: already calibrated, --claude ignored (delete {out} to start over)")
+    elif a.claude:
+        print(f"[calibrate] {stem}: asking Claude for the court points (~1 min) ...", flush=True)
+        try:
+            pts, n_lines, off = claude_guess(bg, net)
+        except Exception as e:                           # no key, no network, a bad answer: click by hand
+            print(f"[calibrate] Claude's guess failed ({type(e).__name__}: {str(e)[:120]}): click by hand")
+        else:
+            prefilled = bool(pts)
+            ok = n_lines >= 6 and off < 3
+            print(f"[calibrate] {stem}: {len(pts)} points pre-filled; {n_lines} lines found, {off:.1f} px off -> "
+                  + ("looks right: check the green lines, then add line clicks" if ok else
+                     "DOUBTFUL: check every point, re-click what's off"))
     kp = keypoints(net)
     cur = next((i for i, n in enumerate(ITEMS) if n not in pts and len(lcl.get(n, [])) < 2), 0)
     state = {"mouse": None, "click": None}
-    cam, err, changed = None, "", False
+    cam, err, changed = None, "", prefilled
 
     def resolve():
         nonlocal cam, err

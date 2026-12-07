@@ -1,4 +1,4 @@
-"""EXPERIMENT (not wired in): can Claude place the 16 court points? One frame per calibrated camera (data/cameras), Claude's
+"""EXPERIMENT (wired in as tools.calibrate_court --claude): can Claude place the 16 court points? One frame per calibrated camera (data/cameras), Claude's
 points -> solve -> (optionally) refine_to_lines, scored against your calibration.
     python claude_court.py OUT --model M --cap 5 [--limit N] [--count-only]
     python claude_court.py OUT --score
@@ -26,37 +26,10 @@ import numpy as np
 
 from core.geometry.camera import Camera, refine_to_lines, solve
 from core.geometry.court import ORDER, keypoints
+from tools.calibrate_court import CLAUDE_LONG, CLAUDE_PROMPT, CLAUDE_SCHEMA
 
 PRICES = {"claude-sonnet-5-5": (2.0, 10.0), "claude-opus-5-5": (4.0, 20.0), "claude-haiku-5-5": (0.10, 0.50)}
-LONG = 1568
-PROMPT = """A frame from a phone filming an indoor volleyball game, camera behind one end line, looking down the court.
-Give the pixel position (x right, y down, in THIS image, which is {w} x {h} px) of each court point below.
-"left"/"right" = as seen in the image. "near" = the half closer to the camera, "far" = the other half.
-- far/near end corner left/right: where the end line meets the sideline (floor)
-- far/near attack line left/right: where the attack line (3 m from the net) meets the sideline (floor)
-- centre line left/right: where the centre line under the net meets the sideline (floor), i.e. the foot of the net post line
-- net top left/right: where the top tape of the net meets the antenna
-- net bottom left/right: where the bottom band of the net meets the antenna
-- antenna top left/right: the tip of the antenna
-Careful:
-- The ANTENNAS are thin red-and-white striped rods fixed to the net, directly above the two sidelines. The net POSTS (the poles holding the net, often padded) stand about 1 m OUTSIDE the court: never use the posts.
-- So each net point lies straight above its sideline, and the floor points of the same side lie on one straight sideline going from far to near.
-- The volleyball lines can be faint; the floor may also have basketball lines (curves, keys): ignore those. The volleyball court is 18 m long and 9 m wide, the net in the middle.
-Use the painted lines of the volleyball court. If a point is outside the image or hidden, still estimate it but set visible=false."""
-SCHEMA = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ORDER,
-    "properties": {
-        n: {
-            "type": "object",
-            "additionalProperties": False,
-            "required": ["x", "y", "visible"],
-            "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "visible": {"type": "boolean"}},
-        }
-        for n in ORDER
-    },
-}
+PROMPT, SCHEMA, LONG = CLAUDE_PROMPT, CLAUDE_SCHEMA, CLAUDE_LONG     # the same request tools.calibrate_court --claude sends
 
 ap = argparse.ArgumentParser()
 ap.add_argument("out")
