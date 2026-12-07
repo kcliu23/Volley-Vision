@@ -89,6 +89,8 @@ INVENTED_COST = 3.0      # [guess] nats: a touch the 3D made up (2.2 per 10 real
 SIDE_COST_FAR = 2.5      # [guess] nats: the 3D's side overruled, away from the net ...
 SIDE_COST_NET = 0.5      # ... and within NET_UNSURE_M of it (one camera: depth is weak there)
 NET_UNSURE_M = 1.5
+DUP_S = 0.2              # [guess] a touch this soon after one on the same side, away from the net, is
+DUP_COST = 0.5           # usually the same contact found twice: calling it made up is cheap
 
 
 def _emit(t, kind: str, z_model: dict) -> float:
@@ -116,7 +118,8 @@ def types_dp(touches: list[dict], net_h: float = NET_H_MEN_M, z_model: dict | No
     if not touches:
         return []
     sv = next((i for i, t in enumerate(touches[:SERVE_LOOK]) if t.get("xyz") is not None
-               and abs(t["xyz"][0]) >= SERVE_HIT_X_M and t["xyz"][2] >= SERVE_START_Z_M), None)
+               and abs(t["xyz"][0]) >= SERVE_HIT_X_M and t["xyz"][2] >= SERVE_START_Z_M
+               and (serve_side not in (-1, 1) or (t["xyz"][0] > 0) == (serve_side > 0))), None)   # not the other end
     if sv is None and serve_side in (-1, 1) and touches[0].get("side") == -serve_side:
         sv, st = -1, serve_side                     # the serve is not among the touches
     else:
@@ -129,15 +132,21 @@ def types_dp(touches: list[dict], net_h: float = NET_H_MEN_M, z_model: dict | No
     nxt_of = {"S": [("P1", -1, 0.0)], "P1": [("P2", 1, 0.0), ("P1", -1, OVER_COST)],
               "P2": [("P3", 1, 0.0), ("P1", -1, OVER_COST)], "P3": [("P1", -1, 0.0), ("B", -1, 0.0)],
               "B": [("P1", 1, 0.0), ("P1", -1, 0.0)]}
+    prev_t = touches[sv] if sv >= 0 else None
     for t in touches[sv + 1:]:
         new: dict = {}
         xyz = t.get("xyz")
         blockable = xyz is not None and abs(xyz[0]) < BLOCK_NEAR_M and xyz[2] > net_h - BLOCK_BELOW_TAPE_M
+        dup = (prev_t is not None and not blockable and t.get("side") in (-1, 1) and t.get("side") == prev_t.get("side")
+               and None not in (t.get("time_s"), prev_t.get("time_s")) and t["time_s"] - prev_t["time_s"] < DUP_S)
+        prev_t = t
         for (k, team), (c, path) in best.items():
-            opts = [(k, team, INVENTED_COST, "O")]                       # made up: nothing changes
+            opts = [(k, team, DUP_COST if dup else INVENTED_COST, "O")]  # made up: nothing changes
             for k2, same, extra in nxt_of[k]:
                 if k2 == "B" and not blockable:
                     continue
+                if k == "S" and t.get("side") == team:
+                    continue                                             # still on the server's side: the serve didn't cross
                 team2 = team * same
                 opts.append((k2, team2, extra + _emit(t, k2, z_model) + _side_cost(t, team2), k2))
             for k2, team2, cc, lab in opts:

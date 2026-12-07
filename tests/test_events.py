@@ -69,3 +69,18 @@ def test_stats_by_zone_and_player():
     from tools.events import report
     lines = report(st)                                    # the printout doesn't crash and shows zone 1
     assert any("1  2  50%" in s for s in lines) and any(s.startswith("# 3 near receptions  2") for s in lines)
+
+
+def test_serve_that_stays_on_the_servers_side_is_no_reception():
+    ts = [T(0, -6.4, 2.5), T(29, -0.8, 1.8)]                          # near serve into the net
+    assert types_dp(ts, serve_side=-1) == ["serve", "other"]
+
+
+def test_serve_is_hit_on_the_serving_teams_end():
+    ts = [T(0, 3.8, 1.9), T(64, 8.0, 1.7), T(76, 9.5, 1.4)]          # near served (unseen); far end touches later
+    assert types_dp(ts, serve_side=-1)[0] == "reception"
+
+
+def test_one_contact_found_twice_is_not_two_touches():
+    ts = [T(0, 2.5, 1.7), T(75, -5.4, 1.9), T(181, -3.2, 1.7), T(190, -3.0, 1.7), T(286, -3.4, 2.1)]
+    assert types_dp(ts, serve_side=1) == ["serve", "reception", "set", "other", "attack"]
