@@ -114,9 +114,9 @@ game-level numbers are a first reading, not a proof.
 | Dead time cut | 97% | same |
 | Who won the point | 28 of 33 | against the real 23:11 final score |
 | Serving team, points won on serve | within a point or two per team | against the hand-checked serves |
-| Receptions found | 23 of 29 (8 false), team always right | against the hand-marked touches |
-| Reception zone | about 60% right | weak: the receiving player is picked wrong too often |
-| Receiving player | about 50% right | weak, same cause |
+| Receptions found | 24 of 29 (5 false), team always right | against the hand-marked touches |
+| Reception zone | 15 of 23 (65%) | weak: the pass is missed, or the wrong player is picked |
+| Receiving player | 17 of 24 (71%) with player numbers you named | re-ID can't name players on its own yet |
 
 Accuracy is best on raw recordings filmed from behind the baseline with the camera raised.
 Screen recordings and very low cameras make the 3D less certain near the net.
