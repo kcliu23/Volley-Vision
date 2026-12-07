@@ -61,3 +61,11 @@ def test_impossibly_fast_serve_touch_starts_nothing():
     assert len(find_rallies(b, T)) == 1
     b["flights"][0]["speed_start_mps"] = 84.5                       # 3D noise, not a serve
     assert find_rallies(b, T) == []
+
+
+def test_toss_before_the_serve_hit_is_not_a_serve():
+    from tools.ball3d_run import toss_to_serve
+    toss, hit, pass_ = (100, "serve", [10.0, 2.4, 1.5]), (136, "touch", [9.2, 2.5, 2.3]), (200, "touch", [-5.0, 0.0, 1.0])
+    assert toss_to_serve([toss, hit, pass_], 60.0, 5.5) == [(136, "serve", [9.2, 2.5, 2.3]), pass_]
+    serve, rec = (100, "serve", [-6.4, -2.0, 2.5]), (129, "touch", [-0.8, -0.5, 1.8])   # into the net: kept
+    assert toss_to_serve([serve, rec], 60.0, 5.5) == [serve, rec]

@@ -96,6 +96,22 @@ TOUCH_GAP = 8          # frames between two flights that still make one touch (t
 FLOOR_Z = 0.3          # m: a join this low is the ball on the floor (a bounce), not a touch
 
 
+def toss_to_serve(events, fps, behind_m, within_s=1.0):
+    """A "serve" followed within a second by a higher touch on the same side, still behind the end
+    line, was the toss: the later touch is the serve hit (full_rally_test: 4 serves 33-55 frames early,
+    the real hit then read as the reception)."""
+    out = list(events)
+    i = 0
+    while i < len(out) - 1:
+        (t, kind, X), (t2, _, X2) = out[i], out[i + 1]
+        if (kind == "serve" and X is not None and X2 is not None and t2 - t <= within_s * fps
+                and np.sign(X[0]) == np.sign(X2[0]) and abs(X2[0]) >= behind_m and X2[2] > X[2]):
+            out[i:i + 2] = [(t2, "serve", X2)]
+            continue
+        i += 1
+    return out
+
+
 def write_touches(path, flights, frames, uv, T, fps, cam, poses, plabels, stem, serves=None, who=None, who_box=None):
     """output/<clip>/touches.json: every touch in the 3D (where one flight hands over to the next),
     with who touched it (core.people.touchers: the same rule review suggests with) and the side.
@@ -120,6 +136,7 @@ def write_touches(path, flights, frames, uv, T, fps, cam, poses, plabels, stem, 
         if (X0 is not None and X0[2] > 1.0 and (abs(X0[0]) >= SERVE_AUTO_X_M     # starts far behind the net,
                                                 or any(abs(g - b["f0"]) <= 6 for g in serves or []))):  # or you marked one
             events.append((b["f0"], "serve", X0))
+    events = toss_to_serve(sorted(events, key=lambda e: e[0]), fps, SERVE_AUTO_X_M)
     for t, kind, X in events:
         xy = None
         for g in sorted(range(t - 3, t + 4), key=lambda g: abs(g - t)):   # the ball in the picture, nearest frame
