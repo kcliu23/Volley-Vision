@@ -66,3 +66,16 @@ def test_cache_reused_until_the_camera_changes(tmp_path, monkeypatch):
     reid.build_ids_cached({}, "pose1", "v.mov", cam, 60.0, cache)
     reid.build_ids_cached({}, "pose2", "v.mov", cam, 60.0, cache)   # new pose run: redone
     assert len(calls) == 3
+
+
+def test_tuned_looks_join_a_hand_off_and_across_dead_time(monkeypatch):
+    import core.people.reid as reid
+    pf = frames({1: (0, 60, -6.0, 1.0, -5.0, 1.0),
+                 2: (59, 140, -5.0, 1.0, -4.0, 1.0),      # tracker hand-off: 2 frames shared with 1
+                 3: (1000, 1100, -4.0, 1.0, -4.0, 1.0),   # 14 s later (next rally)
+                 4: (0, 140, -6.0, -3.0, -6.0, -3.0)})    # on screen with 1 and 2 all along
+    stock = build_ids(pf, "no-video.mov", FlatCamera(), fps=60.0)
+    assert stock[1]["player"] != stock[2]["player"] != stock[3]["player"]
+    monkeypatch.setattr(reid, "_looks", lambda T, v: ({}, {}, True))
+    ids = build_ids(pf, "no-video.mov", FlatCamera(), fps=60.0)
+    assert ids[1]["player"] == ids[2]["player"] == ids[3]["player"] != ids[4]["player"]

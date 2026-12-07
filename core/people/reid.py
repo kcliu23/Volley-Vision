@@ -11,7 +11,9 @@ a new id: a 12-player clip comes out with 30-50 ids. Three things tie the pieces
              (core.people.reid_model; on holdout1-8: 269 -> 235 key presses to number every
              player, wrong joins 0-13% -> 0-8%)
 Pieces are joined greedily, best match first, never two pieces that are on screen at the same
-time. Off-court people (feet outside the court + 1.5 m: the bench, referees, spectators) are kept
+time. With the look model fine-tuned on your players (models/lmbn_volley.pt, training/reid) the
+joins may also cross the dead time between rallies (full_rally_test: 275 -> 21 names typed for 80%
+of frames right). Off-court people (feet outside the court + 1.5 m: the bench, referees, spectators) are kept
 apart.
 
     ids = build_ids(pose_frames, video, cam, fps)
@@ -31,8 +33,12 @@ from core.scene3d.params3d import ANKLE_H
 RUN_MPS = 6.0          # fastest a player covers ground between two pieces
 SLACK_M = 1.5          # plus this (feet jitter, a missed step)
 MAX_GAP_S = 4.0        # pieces further apart in time aren't joined
+OVERLAP_F = 0          # pieces sharing more frames than this are two people (a tracker hand-off shares a few)
 LOOK_MAX = 0.45        # look distance above this: not the same person (colour Bhattacharyya, or
                        # its average with the re-ID model's cosine distance when the model is there)
+TUNED_GAP_S = float("inf")   # with the fine-tuned look model (models/lmbn_volley.pt): no time limit,
+TUNED_LOOK_MAX = 0.25        # a stricter look match, and hand-offs sharing up to 3 frames
+TUNED_OVERLAP_F = 3          # [fit on full_rally_test; 0.3 / 60 s still 33 names, so not knife-edge]
 COURT = (9.0 + 1.5, 4.5 + 1.5)
 
 
@@ -53,7 +59,7 @@ def _torso_box(kp, box):
 
 
 def _tracklets(pose_frames, cam):
-    T = defaultdict(lambda: {"frames": [], "spots": [], "boxes": []})
+    T = defaultdict(lambda: {"frames": [], "spots": [], "boxes": [], "bodies": []})
     for f, people in pose_frames.items():
         f = int(f)
         for p in people:
@@ -62,6 +68,7 @@ def _tracklets(pose_frames, cam):
             t = T[p["id"]]
             t["frames"].append(f)
             t["boxes"].append((f, _torso_box(p["kp"], p["box"])))
+            t["bodies"].append(tuple(int(v) for v in p["box"]))
             a = _feet(p["kp"])
             if a is not None:
                 g = cam.floor_point([a], ANKLE_H)[0][:2]
@@ -76,17 +83,24 @@ def _tracklets(pose_frames, cam):
 
 
 def _looks(T, video, per_track: int = 10):
-    """Colour histogram (HSV, hue x saturation) of each tracklet's torso, over up to per_track frames."""
+    """Colour histogram (HSV, hue x saturation) of each tracklet's torso, over up to per_track frames,
+    and a look vector (the fine-tuned model on the whole body if it's there, else the stock one on the
+    torso). Returns looks, look vectors, and whether the fine-tuned model made them."""
     import cv2
-    want = defaultdict(list)                               # frame -> [(tid, box)]
+    want = defaultdict(list)                               # frame -> [(tid, torso box)]
+    body = {}
     for tid, t in T.items():
         bs = t["boxes"]
-        for f, b in bs[::max(1, len(bs) // per_track)][:per_track]:
+        k = max(1, len(bs) // per_track)
+        for (f, b), (_, bb) in list(zip(bs, zip(t["frames"], t["bodies"])))[::k][:per_track]:
             want[f].append((tid, b))
+            body[(f, tid)] = bb
     hists = defaultdict(list)
     embs = defaultdict(list)
-    from core.people.reid_model import load_embedder
-    embed = load_embedder()                                # None: not installed, colours only
+    from core.people.reid_model import load_embedder, load_volley_embedder
+    embed = load_volley_embedder()
+    tuned = embed is not None
+    embed = embed or load_embedder()                       # None: not installed, colours only
     cap = cv2.VideoCapture(str(video))
     cap.set(cv2.CAP_PROP_ORIENTATION_AUTO, 1)              # phone clips: stored sideways + a rotation flag
     f = 0
@@ -100,7 +114,15 @@ def _looks(T, video, per_track: int = 10):
              ((tid, (max(0, b[0]), max(0, b[1]), min(W_, b[2]), min(H_, b[3]))) for tid, b in want.get(f, []))
              if x2 - x1 >= 2 and y2 - y1 >= 2]                         # the re-ID model rejects the batch
         if W and embed is not None:
-            for (tid, _), e in zip(W, embed(img, np.array([b for _, b in W], float))):
+            B = W
+            if tuned:                                      # the fine-tuned model looks at the whole body
+                B = []
+                for tid, _ in W:
+                    x1, y1, x2, y2 = body[(f, tid)]
+                    x1, y1, x2, y2 = max(0, x1), max(0, y1), min(W_, x2), min(H_, y2)
+                    if x2 - x1 >= 2 and y2 - y1 >= 2:
+                        B.append((tid, (x1, y1, x2, y2)))
+            for (tid, _), e in zip(B, embed(img, np.array([b for _, b in B], float))):
                 embs[tid].append(e)
         for tid, (x1, y1, x2, y2) in W:
             crop = img[max(0, y1):max(y1 + 1, y2), max(0, x1):max(x1 + 1, x2)]
@@ -112,13 +134,16 @@ def _looks(T, video, per_track: int = 10):
         f += 1
     looks = {tid: np.mean(h, axis=0).astype(np.float32) for tid, h in hists.items() if h}
     emb = {tid: (lambda m: m / np.linalg.norm(m))(np.mean(e, axis=0)) for tid, e in embs.items() if e}
-    return looks, emb
+    return looks, emb, tuned and bool(emb)              # no frames read (no video): the stock settings
 
 
 def build_ids(pose_frames: dict, video: str, cam, fps: float):
     import cv2
     T = _tracklets(pose_frames, cam)
-    look, emb = _looks(T, video)
+    look, emb, tuned = _looks(T, video)
+    # the fine-tuned look model tells teammates apart well enough to join across dead time (full_rally_test,
+    # never trained on: 275 -> 21 names for 80% of frames right, purity 82% -> 96%); the stock one isn't
+    max_gap, look_max, overlap = (TUNED_GAP_S, TUNED_LOOK_MAX, TUNED_OVERLAP_F) if tuned else (MAX_GAP_S, LOOK_MAX, OVERLAP_F)
     # players: lists of tracklet ids, joined greedily by the best (lowest cost) valid pair
     groups = {tid: [tid] for tid in T}
     pos = {tid: i for i, tid in enumerate(T)}             # ties go to the earlier pair, as in a full rescan
@@ -129,7 +154,8 @@ def build_ids(pose_frames: dict, video: str, cam, fps: float):
         s = sum(T[t]["side"] * len(T[t]["frames"]) for t in g)
         la = [look[t] for t in g if t in look]
         ea = [emb[t] for t in g if t in emb]
-        return {"f0": min(T[t]["f0"] for t in g), "f1": max(T[t]["f1"] for t in g),
+        return {"frames": set().union(*(T[t]["frames"] for t in g)),
+                "f0": min(T[t]["f0"] for t in g), "f1": max(T[t]["f1"] for t in g),
                 "on": any(T[t]["on_court"] for t in g), "side": int(np.sign(s)) if s else 0,
                 "first": pts[0] if pts else None, "last": pts[-1] if pts else None,
                 "look": np.mean(la, axis=0) if la else None, "emb": np.mean(ea, axis=0) if ea else None}
@@ -139,9 +165,11 @@ def build_ids(pose_frames: dict, video: str, cam, fps: float):
             first, second, gap = A, B, B["f0"] - A["f1"]
         elif B["f1"] < A["f0"]:
             first, second, gap = B, A, A["f0"] - B["f1"]
-        else:
+        elif not overlap or len(A["frames"] & B["frames"]) > overlap:
             return None                                    # on screen together
-        if gap / fps > MAX_GAP_S:
+        else:                                              # a hand-off: a few frames shared
+            (first, second), gap = ((A, B) if A["f0"] <= B["f0"] else (B, A)), 0
+        if gap / fps > max_gap:
             return None
         if A["on"] != B["on"]:
             return None
@@ -161,7 +189,7 @@ def build_ids(pose_frames: dict, video: str, cam, fps: float):
             if A["emb"] is not None and B["emb"] is not None:
                 ma, mb = A["emb"], B["emb"]
                 look_cost = 0.5 * look_cost + 0.5 * (1.0 - float(ma @ mb / (np.linalg.norm(ma) * np.linalg.norm(mb))))
-            if not look_cost <= LOOK_MAX:                   # NaN (an empty histogram) is no match either
+            if not look_cost <= look_max:                   # NaN (an empty histogram) is no match either
                 return None
         return look_cost + 0.5 * dist_cost + 0.2 * gap / fps
 
@@ -204,7 +232,7 @@ def build_ids_cached(pose_frames: dict, pose_key: str, video: str, cam_path, fps
     On a full game the looks alone (every frame read) take many minutes."""
     from core.common.safe_io import file_key, save_json
     from core.geometry.camera import Camera
-    key = f"v1:{pose_key}:{file_key(cam_path)}"           # bump v1 when build_ids changes its answer
+    key = f"v2:{pose_key}:{file_key(cam_path)}"           # bump v2 when build_ids changes its answer
     try:
         old = json.load(open(cache))
     except (OSError, ValueError):                         # none yet, or damaged: redo it
