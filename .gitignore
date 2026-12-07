@@ -92,3 +92,4 @@ _to_delete/
 notes/
 data/verified/full_rally_test.json
 data/player_ids/full_rally_test.json
+models/lmbn_volley.pt
