@@ -332,7 +332,11 @@ class Review:
                 box = list(crop_box) if crop_box is not None else \
                     [round(float(xy[0]), 1), round(float(xy[1]), 1), self.ball, self.ball]
             box = [round(float(v), 1) for v in box[:4]]
-            frames = self._add_still(f, box, {f: box})
+            # near your last keyframe (the moving ball you're clicking, a few frames on): skip the
+            # resting-ball check, which reads the whole video (~4 s on a 20 s clip)
+            moving = any(0 < abs(g - f) <= KEY_NEAR_F and ((b[0] - box[0]) ** 2 + (b[1] - box[1]) ** 2) ** 0.5
+                         <= KEY_NEAR_BW * self.ball for g, b in self.other_clicks)
+            frames = {f: box} if moving else self._add_still(f, box, {f: box})
             new = {g: b for g, b in frames.items()
                    if not any(((o[0] - b[0]) ** 2 + (o[1] - b[1]) ** 2) ** 0.5 <= self.ball for o in self.others(g))}
             self._push(list(new) or [f])
@@ -883,6 +887,9 @@ class FrameSource:
         if b is None:
             return None
         return self.cv2.imdecode(np.frombuffer(b, np.uint8), self.cv2.IMREAD_COLOR)
+
+
+KEY_NEAR_F, KEY_NEAR_BW = 60, 10   # a shift+click this close (frames, ball-widths) to a keyframe continues that moving ball
 
 
 def still_span(video: str, f: int, box, ball: float, fps: float, n: int, step_s: float = 0.25,

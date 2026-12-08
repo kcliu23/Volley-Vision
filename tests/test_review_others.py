@@ -90,3 +90,17 @@ def test_g_joins_all_keyframes_of_a_moving_ball():
     assert R.other_clicks == []                    # ready for the next ball
     R.undo()
     assert [g for g in range(N) if R.others(g)] == [10, 30, 50]
+
+
+def test_keyframes_of_a_moving_ball_skip_the_slow_resting_check():
+    P = {"n": N, "fps": 30, "width": 1920, "height": 1080,
+         "frames": [{"xy": [900, 500], "box": [30, 30]} for _ in range(N)], "segments": [{"f0": 0, "f1": N - 1}]}
+    R = Review(P, None, None)
+    R.other_clicks = []
+    scans = []
+    R.still_find = lambda g, box: scans.append(g) or (g, g)
+    R.toggle_other(10, (300, 300))                 # first click on a ball: is it resting? (one scan)
+    R.toggle_other(11, (305, 300))                 # the same ball a frame on: a keyframe, no scan
+    R.toggle_other(50, (1500, 900))                # another ball far away: scanned again
+    assert scans == [10, 50]
+    assert len(R.other_clicks) == 3
