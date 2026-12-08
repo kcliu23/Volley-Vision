@@ -80,6 +80,7 @@ def run(
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     cap.release()
     stem = Path(input_path).stem
+    paths.fresh_cache(input_path, output_dir)          # a replaced video must not reuse the old one's detections
     print(f"[VolleyVision] {Path(input_path).name}  {width}x{height}  {fps:.1f}fps  {total} frames  "
           f"({pipeline + (' pipeline' if pipeline == 'finder-first' else f', {linker} linker')})")
     t0 = time.time()
