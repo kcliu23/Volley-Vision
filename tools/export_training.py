@@ -13,7 +13,6 @@ Writes, in the same formats as the existing data:
       every volleyball in the picture is labelled, like the old data: the game ball (your
       checked label) + the other balls you confirmed in the review tool (shift+click)
       data.yaml                               this set alone
-      data_with_combined.yaml                 this set + volleyball_combined (old + new, for fine-tuning)
   training/tracknet/datasets/tracknet_<name>/   TrackNetV3 layout (train|val/match<k>/...), every frame,
       optionally starting from an existing set (--tracknet-base) so old + new train together
   manifest.json in each: which clips, how many frames, from which verified files
@@ -27,8 +26,12 @@ What goes where:
     ones), plus every --neg-every'th "no ball" frame as an empty label; "hidden" and "skip"
     frames are left out (ambiguous for a single image). Every "no ball" frame where YOLO
     fired anyway (>= 0.25: a hand, a head, a clock) is always included as a hard negative.
-    Frames already in
-    volleyball_combined are skipped.
+  - YOUR CHECK REPLACES THE OLD LABELS, per clip: a clip you checked in tools.review is exported
+    from your labels, and its old images in volleyball_combined and its old matches in
+    --tracknet-base are left out (YOLO: training/yolo/finetune_yolo.ipynb drops the old images of
+    every clip in this set's manifest.json).
+    Measured 2026-12-07: on test2/3/5/20, 25-28% of the old labels sat more than a ball-width off
+    your checked ball (on empty floor or wall next to it), not a frame shift.
   - TrackNet: every checked frame, in runs of >= 8 consecutive frames; "none" and "hidden"
     are Visibility 0 (no ball visible), "skip" breaks a run
 """
@@ -229,17 +232,22 @@ def export_yolo(clips, out: Path, every: int, neg_every: int, skip_existing: set
     return stats
 
 
-def export_tracknet(clips, out: Path, base: Path | None, log=print, size=(512, 288)) -> dict:
+def export_tracknet(clips, out: Path, base: Path | None, log=print, size=(512, 288), checked: set = frozenset()) -> dict:
     from tools.build_tracknet_data import build_clip
-    stats = {"frames": 0, "rallies": 0, "base_matches": 0}
+    stats = {"frames": 0, "rallies": 0, "base_matches": 0, "base_replaced": 0}
     count = {"train": 0, "val": 0}
     if base:
+        mf = base / "manifest.json"
+        clip_of = {(c["split"], c["match"]): c["clip"] for c in json.load(open(mf))["clips"]} if mf.exists() else {}
         for split in ("train", "val"):
             for m in sorted((base / split).glob("match*"), key=lambda p: int(p.name[5:])):
+                if clip_of.get((split, m.name)) in checked:          # your checked labels replace it
+                    stats["base_replaced"] += 1
+                    continue
                 count[split] += 1
                 shutil.copytree(m, out / split / f"match{count[split]}")
                 stats["base_matches"] += 1
-        log(f"  tracknet: copied {stats['base_matches']} clips from {base}")
+        log(f"  tracknet: copied {stats['base_matches']} clips from {base}, left out {stats['base_replaced']} you checked")
     for c in clips:
         V = c["V"]
         W, H = V["width"], V["height"]
@@ -277,7 +285,7 @@ def main():
     ap.add_argument("--versions", type=int, default=3, help="augmented versions per training frame (Roboflow used 3)")
     ap.add_argument("--neg-every", type=int, default=10, help="every Nth no-ball frame, as an empty label")
     ap.add_argument("--combined", default=str(paths.YOLO_DATASETS / "volleyball_combined"),
-                    help="existing YOLO set: its frames are skipped, and data_with_combined.yaml includes it")
+                    help="existing YOLO set: frames of clips you haven't checked are skipped")
     ap.add_argument("--tracknet-base", default=None, help="existing TrackNet set to start from (old + new)")
     ap.add_argument("--only", choices=["yolo", "tracknet"], default=None)
     ap.add_argument("--archive", action="store_true",
@@ -321,18 +329,13 @@ def main():
         if out.exists():
             sys.exit(f"{out} exists: pick a new --name (datasets are versioned, never overwritten)")
         comb = Path(a.combined)
-        have = existing_yolo_frames(comb) if comb.is_dir() else set()
+        checked = {c["stem"] for c in clips + tests}
+        have = {(s, f) for s, f in existing_yolo_frames(comb) if s not in checked} if comb.is_dir() else set()
         st = export_yolo(clips + tests, out, a.yolo_every, a.neg_every, have, versions=a.versions)
         write_yaml(out / "data.yaml", "../train/images", "../valid/images")
         if tests:
             with open(out / "data.yaml", "a") as fh:
                 fh.write("test: ../test/images\n")
-        if comb.is_dir():
-            # list entries are resolved relative to this yaml's folder (no Roboflow "../" quirk)
-            rel = lambda p: str(Path("..") / p.relative_to(paths.YOLO_DATASETS))
-            write_yaml(out / "data_with_combined.yaml",
-                       ["train/images", rel(comb / "train" / "images")],
-                       ["valid/images", rel(comb / "valid" / "images")])
         json.dump({**manifest, "stats": st}, open(out / "manifest.json", "w"), indent=1)
         print(f"YOLO     -> {out}: {st['frames']} frames -> {st['images']} images ({st['ball']} ball, "
               f"{st['no_ball']} no-ball ({st['hard_negatives']} where YOLO fired anyway), {st['hand_fixed']} hand-fixed; {st['skipped_existing']} already in "
@@ -348,7 +351,8 @@ def main():
         if out.exists():
             sys.exit(f"{out} exists: pick a new --name (datasets are versioned, never overwritten)")
         tw, th = (int(v) for v in a.tracknet_size.lower().split("x"))
-        st = export_tracknet(clips, out, Path(a.tracknet_base) if a.tracknet_base else None, size=(tw, th))
+        st = export_tracknet(clips, out, Path(a.tracknet_base) if a.tracknet_base else None, size=(tw, th),
+                             checked={c["stem"] for c in clips + tests})
         json.dump({**manifest, "base": a.tracknet_base, "stats": st}, open(out / "manifest.json", "w"), indent=1)
         print(f"TrackNet -> {out}: {st['frames']} new frames in {st['rallies']} runs"
               + (f", plus {st['base_matches']} clips from {a.tracknet_base}" if a.tracknet_base else ""))

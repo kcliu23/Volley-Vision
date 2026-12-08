@@ -5,8 +5,9 @@
 
 Status of each clip in videos/ and holdout/:
   verified    checked in tools.review (data/verified/<clip>.json)
-  old data    already in the old training data (volleyball_combined / tracknet_v1). Skip it:
-              re-labeling would count it twice. (export_training skips those frames anyway.)
+  old data    only in the old training data (volleyball_combined / tracknet_data), whose labels are
+              often off the ball (25-28% on the 4 clips checked). Check it in tools.review: your
+              labels then replace the old ones in the next export_training.
   dev set     has data/gt labels: the old dev scoring set, kept out of training
   to review   has autolabel proposals, not checked yet  <- your queue, most-flagged first
   new         no proposals yet: run tools.autolabel first
