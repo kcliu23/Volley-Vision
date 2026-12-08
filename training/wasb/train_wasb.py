@@ -313,6 +313,8 @@ def main():
         print(f"before fine-tuning: val F1 {r['f1']:.3f}  precision {r['precision']:.3f}  recall {r['recall']:.3f}  "
               f"false on no-ball frames {r['false_on_no_ball']:.1%} (of {r['no_ball_frames']})")
         hist.append({"epoch": 0, **r})
+        best_f1 = r["f1"]                               # a new epoch must beat the start model to become best
+        torch.save({"model_state_dict": model.state_dict(), "vv": meta, "epoch": 0, "val": r}, out / "best.pth.tar")
 
     hard = None
     for ep in range(start, a.epochs):
