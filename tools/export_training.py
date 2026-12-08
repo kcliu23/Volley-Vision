@@ -26,10 +26,11 @@ What goes where:
     ones), plus every --neg-every'th "no ball" frame as an empty label; "hidden" and "skip"
     frames are left out (ambiguous for a single image). Every "no ball" frame where YOLO
     fired anyway (>= 0.25: a hand, a head, a clock) is always included as a hard negative.
-  - YOUR CHECK REPLACES THE OLD LABELS, per clip: a clip you checked in tools.review is exported
+  - YOUR CHECK REPLACES THE OLD LABELS, per clip: a clip you reviewed to the end (WHOLE_CLIP) is exported
     from your labels, and its old images in volleyball_combined and its old matches in
     --tracknet-base are left out (YOLO: training/yolo/finetune_yolo.ipynb drops the old images of
-    every clip in this set's manifest.json).
+    every clip marked "replaces_old" in this set's manifest.json). A half-reviewed clip keeps its
+    old labels, and only its frames that aren't in the old set are exported.
     Measured 2026-12-07: on test2/3/5/20, 25-28% of the old labels sat more than a ball-width off
     your checked ball (on empty floor or wall next to it), not a frame shift.
   - TrackNet: every checked frame, in runs of >= 8 consecutive frames; "none" and "hidden"
@@ -87,6 +88,7 @@ AUG_VERSIONS = 3
 AUG_CROP = 0.15
 AUG_ROT_DEG = 6.0
 AUG_BRIGHT = 0.25
+WHOLE_CLIP = 0.95     # share of a clip's frames reviewed before your labels replace its old ones
 HARD_NEG_CONF = 0.25   # a "no ball" frame where YOLO fired at least this confidently is always exported
 
 
@@ -320,17 +322,20 @@ def main():
     print(f"{len(clips)} training clips ({sum(c['split'] == 'valid' for c in clips)} for validation), "
           f"{len(tests)} holdout clips for test"
           + (f"; skipped: {', '.join(skipped)}" if skipped else ""))
+    # only a clip reviewed from start to end replaces its old labels; a half-done one keeps them
+    whole = {c["stem"] for c in clips + tests
+             if sum(b - a + 1 for a, b in c["V"].get("reviewed") or []) >= WHOLE_CLIP * c["V"]["n"]}
     manifest = {"created": time.strftime("%Y-%m-%d %H:%M"), "name": a.name,
                 "clips": [{"clip": c["stem"], "split": c["split"], "verified": c["file"],
-                           "checked_frames": len(c["V"]["labels"])} for c in clips + tests]}
+                           "checked_frames": len(c["V"]["labels"]), "replaces_old": c["stem"] in whole}
+                          for c in clips + tests]}
 
     if a.only in (None, "yolo"):
         out = paths.YOLO_DATASETS / f"yolo_{a.name}"
         if out.exists():
             sys.exit(f"{out} exists: pick a new --name (datasets are versioned, never overwritten)")
         comb = Path(a.combined)
-        checked = {c["stem"] for c in clips + tests}
-        have = {(s, f) for s, f in existing_yolo_frames(comb) if s not in checked} if comb.is_dir() else set()
+        have = {(s, f) for s, f in existing_yolo_frames(comb) if s not in whole} if comb.is_dir() else set()
         st = export_yolo(clips + tests, out, a.yolo_every, a.neg_every, have, versions=a.versions)
         write_yaml(out / "data.yaml", "../train/images", "../valid/images")
         if tests:
@@ -352,7 +357,7 @@ def main():
             sys.exit(f"{out} exists: pick a new --name (datasets are versioned, never overwritten)")
         tw, th = (int(v) for v in a.tracknet_size.lower().split("x"))
         st = export_tracknet(clips, out, Path(a.tracknet_base) if a.tracknet_base else None, size=(tw, th),
-                             checked={c["stem"] for c in clips + tests})
+                             checked=whole)
         json.dump({**manifest, "base": a.tracknet_base, "stats": st}, open(out / "manifest.json", "w"), indent=1)
         print(f"TrackNet -> {out}: {st['frames']} new frames in {st['rallies']} runs"
               + (f", plus {st['base_matches']} clips from {a.tracknet_base}" if a.tracknet_base else ""))
