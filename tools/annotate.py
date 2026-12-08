@@ -2,12 +2,16 @@
 
     python -m tools.annotate holdout/holdout1.mov
     python -m tools.annotate videos/test20.mov --net women
+    python -m tools.annotate videos/test20.mov --skip court,people,3d   # never ask about these
+
+Steps by name (for --skip): court, guesses, people, players, review, 3d.
 
 Each step says what's there and asks: Enter = do it, s = skip it, q = stop here (everything you
 did is saved; run it again to carry on). A step that is already done says so and suggests
 skipping.
 
     1  court        tools.calibrate_court   the camera from the court lines (net height checked)
+    1b guesses      tools.autolabel         the ball guesses review starts from (--redo if done)
     2  people       tools.pose              boxes + body points (far back court zoomed: servers);
                                             runs again if the saved run is older than the zoom
                                             (makes the ball proposals first if there are none)
@@ -33,8 +37,14 @@ from pathlib import Path
 
 from core.common import paths
 
+STEPS = ("court", "guesses", "people", "players", "review", "3d")
+SKIP: set[str] = set()
 
-def _ask(what: str, done: bool) -> str:
+
+def _ask(what: str, done: bool, name: str) -> str:
+    if name in SKIP:
+        print(f"\n── {what}  [skipped: --skip {name}]")
+        return "s"
     hint = "done already: s to skip, Enter to redo" if done else "Enter to do it, s to skip"
     try:
         r = input(f"\n── {what}  [{hint}, q to stop] ").strip().lower()
@@ -96,20 +106,31 @@ def main():
     ap.add_argument("video")
     ap.add_argument("--net", default=None, help="for step 1: men / women / a height (default: the calibration tool's)")
     ap.add_argument("--output", default=str(paths.OUTPUT))
+    ap.add_argument("--skip", default="", help=f"steps never asked about, comma-separated: {','.join(STEPS)}")
     a = ap.parse_args()
+    SKIP.update(s.strip() for s in a.skip.split(",") if s.strip())
+    if SKIP - set(STEPS):
+        ap.error(f"--skip: unknown step(s) {', '.join(sorted(SKIP - set(STEPS)))}; names: {', '.join(STEPS)}")
     stem = Path(a.video).stem
     test = stem.startswith("holdout")
     print(f"[annotate] {stem}" + ("  (holdout: a test clip, never trained on)" if test else ""))
 
     done, what = _camera_state(stem)
-    r = _ask(f"1 court: {what}", done)
+    r = _ask(f"1 court: {what}", done, "court")
     if r == "q":
         return
     if r == "go":
         _run(["tools.calibrate_court", a.video] + (["--net", a.net] if a.net else []))
 
+    done = Path(paths.proposals(stem)).exists()
+    r = _ask("1b ball guesses (autolabel): " + ("made" if done else "none yet"), done, "guesses")
+    if r == "q":
+        return
+    if r == "go":
+        _run(["tools.autolabel", a.video] + (["--redo"] if done else []))
+
     done, what = _pose_state(stem, a.output)
-    r = _ask(f"2 people: {what}", done)
+    r = _ask(f"2 people: {what}", done, "people")
     if r == "q":
         return
     if r == "go":
@@ -119,14 +140,14 @@ def main():
         _run(["tools.pose", a.video, "--redo", "--output", a.output])
 
     done, what = _players_state(stem)
-    r = _ask(f"3 players: {what}", False)               # after a new pose run: number the new people
+    r = _ask(f"3 players: {what}", False, "players")               # after a new pose run: number the new people
     if r == "q":
         return
     if r == "go":
         _run(["tools.label_players", a.video, "--output", a.output])
 
     done, what = _review_state(stem)
-    r = _ask(f"4 ball + touches: {what}", False)       # always worth a look: b shows what to re-check
+    r = _ask(f"4 ball + touches: {what}", False, "review")       # always worth a look: b shows what to re-check
     if r == "q":
         return
     if r == "go":
@@ -135,7 +156,7 @@ def main():
             _run(["tools.autolabel", a.video])
         _run(["tools.review", a.video] + (["--test"] if test else []))
 
-    r = _ask("5 3D + video + what to re-check", False)
+    r = _ask("5 3D + video + what to re-check", False, "3d")
     if r == "q":
         return
     if r == "go":
