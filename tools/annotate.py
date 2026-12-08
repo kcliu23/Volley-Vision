@@ -3,7 +3,8 @@
     python -m tools.annotate holdout/holdout1.mov
     python -m tools.annotate videos/test20.mov --net women
     python -m tools.annotate videos/test20.mov --skip court,people,3d   # never ask about these
-    python -m tools.annotate videos/test20.mov --video                  # step 5 also makes tracked.mp4
+    python -m tools.annotate videos/test20.mov --video                  # step 5 also makes tracked.mp4 (your
+                                                                        # labels) and tracked_raw.mp4 (the pipeline)
 
 Steps by name (for --skip): court, guesses, people, players, review, 3d.
 
@@ -107,7 +108,7 @@ def main():
     ap.add_argument("video")
     ap.add_argument("--net", default=None, help="for step 1: men / women / a height (default: the calibration tool's)")
     ap.add_argument("--output", default=str(paths.OUTPUT))
-    ap.add_argument("--video", dest="tracked", action="store_true", help="step 5 also renders the automatic tracked.mp4 (main --video)")
+    ap.add_argument("--video", dest="tracked", action="store_true", help="step 5 also renders tracked.mp4 (your labels) and tracked_raw.mp4 (the automatic pipeline)")
     ap.add_argument("--skip", default="", help=f"steps never asked about, comma-separated: {','.join(STEPS)}")
     a = ap.parse_args()
     SKIP.update(s.strip() for s in a.skip.split(",") if s.strip())
@@ -164,6 +165,11 @@ def main():
     if r == "go":
         if a.tracked or not paths.track(stem, a.output).exists():   # the automatic run first (the 2D track)
             _run(["main", a.video, "--output", a.output] + (["--video"] if a.tracked else []))
+        if a.tracked:
+            v = paths.video(stem, a.output)
+            if v.exists():
+                v.replace(v.with_name("tracked_raw.mp4"))
+            _run(["tools.labels_video", a.video, "--output", a.output])
         _run(["tools.labeled", a.video, "--output", a.output, "--video"])
     print(f"\n[annotate] {stem}: done. Run again any time: steps already done can be skipped.")
 
