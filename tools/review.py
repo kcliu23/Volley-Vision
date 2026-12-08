@@ -1584,10 +1584,8 @@ def main():
     for v in a.videos:
         stem = Path(v).stem
         if stem in old and not (Path("data/verified") / f"{stem}.json").exists():
-            ans = input(f"[review] {stem} is already in the old training data (volleyball_combined); "
-                        f"labeling it again counts it twice. Review anyway? [y/N] ")
-            if ans.strip().lower() != "y":
-                continue
+            print(f"[review] {stem} is in the old training data: once you've reviewed it to the end, "
+                  f"your labels replace the old ones (tools.export_training)")
         review(v, a.test)
 
 
