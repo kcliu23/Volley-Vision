@@ -4,6 +4,7 @@
     python -m tools.annotate videos/test20.mov --net women
     python -m tools.annotate videos/test20.mov --skip court,people,3d   # never ask about these
     python -m tools.annotate videos/test20.mov --video                  # step 5 also makes tracked.mp4
+    python -m tools.annotate videos/test20.mov --label-videos           # ... and the videos from your labels
 
 Steps by name (for --skip): court, guesses, people, players, review, 3d.
 
@@ -108,6 +109,7 @@ def main():
     ap.add_argument("--net", default=None, help="for step 1: men / women / a height (default: the calibration tool's)")
     ap.add_argument("--output", default=str(paths.OUTPUT))
     ap.add_argument("--video", dest="tracked", action="store_true", help="step 5 also renders the automatic tracked.mp4 (main --video)")
+    ap.add_argument("--label-videos", action="store_true", help="step 5 also renders ball3d_labels.mp4 + rallies_labels.mp4")
     ap.add_argument("--skip", default="", help=f"steps never asked about, comma-separated: {','.join(STEPS)}")
     a = ap.parse_args()
     SKIP.update(s.strip() for s in a.skip.split(",") if s.strip())
@@ -164,7 +166,7 @@ def main():
     if r == "go":
         if a.tracked or not paths.track(stem, a.output).exists():   # the automatic run first (the 2D track)
             _run(["main", a.video, "--output", a.output] + (["--video"] if a.tracked else []))
-        _run(["tools.labeled", a.video, "--output", a.output, "--video"])
+        _run(["tools.labeled", a.video, "--output", a.output] + (["--video"] if a.label_videos else []))
     print(f"\n[annotate] {stem}: done. Run again any time: steps already done can be skipped.")
 
 
