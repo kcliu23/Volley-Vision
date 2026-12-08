@@ -25,7 +25,6 @@ Doubt reasons flag frames worth a closer look (shown in red on the review timeli
   disagree    the finder strongly sees the ball somewhere else (> 3 ball-widths away)
   missed      no position, but the finder strongly sees a ball
   contact     odd contact: direction barely changes (likely a split arc, e.g. a long lob)
-Clips that already have ground truth in data/gt are skipped (they are the test set).
 """
 from __future__ import annotations
 
@@ -211,14 +210,10 @@ def main():
         vids += sorted(p for p in glob.glob(str(Path(a.dir).expanduser() / "*")) if p.lower().endswith(VIDEO_EXT))
     if not vids:
         ap.error("give video files or --dir")
-    gt = {Path(g).name.replace("_gt.json", "") for g in glob.glob("data/gt/*_gt.json")}
     done, failed = [], []
     for i, v in enumerate(vids, 1):
         print(f"[autolabel] ({i}/{len(vids)}) {Path(v).name}", flush=True)
         stem = Path(v).stem
-        if stem in gt:
-            print(f"[autolabel] {stem}: has ground truth (test set), skipped")
-            continue
         if (Path(a.out) / f"{stem}.json").exists() and not a.redo:
             print(f"[autolabel] {stem}: already proposed, skipped (--redo to redo)")
             continue

@@ -8,7 +8,7 @@ Runs the full pipeline (tools.track2d without the video render) with the current
 the candidate, each in its own folder under output/dev/scoreboard/ (your real outputs are
 untouched), and compares:
   - holdout clips (holdout/, checked every frame): the real test; decide on these
-  - dev clips (data/gt, every 5th frame; test7/12/17 were in best4's training)
+  - dev clips (data/gt, every 5th frame): trained on since 2026-12-07, so read them as "did it learn them"
   - your checked clips (data/verified, every frame; marked train, so a model trained on them
     has seen them: read these as "did it learn them", the test clips as "does it generalize")
   - the 11 regression cases
@@ -148,7 +148,7 @@ def main():
 
     print(f"\n{a.pipeline} pipeline; candidate: YOLO {cand_yolo}   {'TrackNet' if classic else 'finder'} {cand_f}\n")
     for title, group, src in (("HOLDOUT clips (real test: never trained on, every frame)", hold, "verified"),
-                              ("dev clips (data/gt; test7/12/17 were in best4's training)", gt, "gt"),
+                              ("dev clips (data/gt; trained on: did it learn them)", gt, "gt"),
                               ("your checked training clips", checked, "verified")):
         tot = {n: {"hit": 0, "wrong": 0, "miss": 0, "ok": 0, "false": 0} for n in tracks}
         live = {n: {"hit": 0, "wrong": 0, "miss": 0, "ok": 0, "false": 0} for n in tracks}

@@ -21,7 +21,7 @@ What goes where:
   - splits are by WHOLE CLIP, never frame by frame (neighbouring frames are near-duplicates,
     so a frame split leaks): train = clips in videos/; valid = --valid clips, else every 5th
     training clip; test = your holdout/ clips (checked, role "test"), never trained on
-  - data/gt clips (old dev set) are left out of every split
+  - the test set is your holdout/ clips only; the old dev clips (data/gt) are trained on like the rest
   - YOLO: every --yolo-every'th visible frame, plus every frame you fixed by hand (the hard
     ones), plus every --neg-every'th "no ball" frame as an empty label; "hidden" and "skip"
     frames are left out (ambiguous for a single image). Every "no ball" frame where YOLO
@@ -297,15 +297,11 @@ def main():
                          "frames from --tracknet-base keep their size and are resized when loaded")
     a = ap.parse_args()
 
-    gt = set(paths.gt_stems())
     hold = set(paths.holdout_stems())
     clips, tests, skipped = [], [], []
     for vp in sorted(Path(a.verified).glob("*.json")):
         V = json.load(open(vp))
         stem = vp.stem
-        if stem in gt:
-            skipped.append(f"{stem} (old dev clip, data/gt)")
-            continue
         is_test = V.get("role") == "test" or stem in hold
         if not V.get("labels"):
             skipped.append(f"{stem} (nothing checked yet)")

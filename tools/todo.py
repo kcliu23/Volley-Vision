@@ -8,7 +8,6 @@ Status of each clip in videos/ and holdout/:
   old data    only in the old training data (volleyball_combined / tracknet_data), whose labels are
               often off the ball (25-28% on the 4 clips checked). Check it in tools.review: your
               labels then replace the old ones in the next export_training.
-  dev set     has data/gt labels: the old dev scoring set, kept out of training
   to review   has autolabel proposals, not checked yet  <- your queue, most-flagged first
   new         no proposals yet: run tools.autolabel first
 """
@@ -50,7 +49,6 @@ def status() -> dict:
             if p.suffix.lower() in VIDEO_EXT:
                 vids[p.stem] = p
     old = old_data_clips(paths.YOLO_DATASETS / "volleyball_combined")
-    gt = {p.name.replace("_gt.json", "") for p in Path("data/gt").glob("*_gt.json")}
     out = {}
     for stem in sorted(vids, key=natural):
         prop = Path("data/proposals") / f"{stem}.json"
@@ -58,8 +56,6 @@ def status() -> dict:
             st, info = "verified", ""
         elif stem in old:
             st, info = "old data", ""
-        elif stem in gt:
-            st, info = "dev set", ""
         elif prop.exists():
             p = json.load(open(prop))
             n = max(p.get("n") or len(p["frames"]), 1)
@@ -79,7 +75,7 @@ def main():
     groups = {}
     for stem, (st, info, path) in s.items():
         groups.setdefault(st, []).append((stem, info, path))
-    for st in ("verified", "old data", "dev set", "to review", "new"):
+    for st in ("verified", "old data", "to review", "new"):
         g = groups.get(st, [])
         print(f"{st:10s} {len(g):3d}  " + (" ".join(x[0] for x in g) if st != "to review" else ""))
     q = sorted(groups.get("to review", []), key=lambda x: -float(x[1].split("%")[0]))

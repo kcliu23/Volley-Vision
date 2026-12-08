@@ -110,8 +110,8 @@ def holdout_stems() -> list[str]:
 
 
 def is_test(stem: str) -> bool:
-    """Never train on this clip: it's in holdout/, marked test, or has old data/gt labels."""
-    return stem in holdout_stems() or stem in gt_stems()
+    """Never train on this clip: it's in holdout/ (the test set). The old dev clips (data/gt) are trained on."""
+    return stem in holdout_stems()
 
 
 def ensure(p: Path) -> Path:
