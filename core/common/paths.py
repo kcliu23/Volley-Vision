@@ -40,6 +40,18 @@ def cache_dir(stem: str, root: str | Path = OUTPUT) -> Path:
     return clip_dir(stem, root) / "cache"
 
 
+def fresh_cache(video: str | Path, root: str | Path = OUTPUT) -> Path:
+    """The clip's cache folder, emptied first if it was made from another video under the same name."""
+    import shutil
+    c = cache_dir(Path(video).stem, root)
+    stamp, key = c / "video_key", str(Path(video).stat().st_size)    # same key as frame_times
+    if stamp.exists() and stamp.read_text() != key:
+        shutil.rmtree(c)
+    c.mkdir(parents=True, exist_ok=True)
+    stamp.write_text(key)
+    return c
+
+
 def dets(stem: str, root: str | Path = OUTPUT) -> Path:
     return cache_dir(stem, root) / "dets.json"
 
