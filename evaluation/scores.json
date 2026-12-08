@@ -1,0 +1,56 @@
+{
+ "rows": {
+  "ball: on the ball (test clips)": [
+   8036,
+   8364
+  ],
+  "rallies: found (15 clips, leave-one-out)": [
+   47,
+   48
+  ],
+  "rallies: fake (per rally of yours)": [
+   9,
+   48
+  ],
+  "rallies: in-play frames kept": [
+   24085,
+   25358
+  ],
+  "rallies: dead frames cut": [
+   30298,
+   32557
+  ],
+  "touches: found (an event within 3 frames)": [
+   267,
+   303
+  ],
+  "touches: type right (of found)": [
+   227,
+   267
+  ],
+  "winners: right": [
+   32,
+   34
+  ],
+  "receptions: found": [
+   24,
+   29
+  ],
+  "receptions: fake (per real one)": [
+   5,
+   29
+  ],
+  "receptions: team right": [
+   24,
+   24
+  ],
+  "receptions: zone right": [
+   15,
+   23
+  ],
+  "receptions: player right (named players run)": [
+   16,
+   23
+  ]
+ }
+}
