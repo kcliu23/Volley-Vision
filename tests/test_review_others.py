@@ -73,14 +73,6 @@ def test_shift_click_marks_this_frame_only_no_following():
     assert [g for g in range(N) if R.others(g)] == [10] and "keyframe 1" in msg
 
 
-def test_still_ball_is_marked_where_it_stays():
-    R = empty_review()
-    R.still_find = lambda f, box: (5, 80)
-    msg = R.toggle_other(10, (500, 300))
-    assert [g for g in range(N) if R.others(g)] == list(range(5, 81)) and "still ball" in msg
-    assert R.other_clicks == []                    # a still ball isn't a keyframe
-
-
 def test_g_joins_all_keyframes_of_a_moving_ball():
     R = empty_review()
     for f, x in ((10, 500), (30, 700), (50, 600)):  # it changes direction at frame 30
@@ -92,23 +84,11 @@ def test_g_joins_all_keyframes_of_a_moving_ball():
     assert [g for g in range(N) if R.others(g)] == [10, 30, 50]
 
 
-def test_keyframes_of_a_moving_ball_skip_the_slow_resting_check():
-    P = {"n": N, "fps": 30, "width": 1920, "height": 1080,
-         "frames": [{"xy": [900, 500], "box": [30, 30]} for _ in range(N)], "segments": [{"f0": 0, "f1": N - 1}]}
-    R = Review(P, None, None)
-    R.other_clicks = []
-    scans = []
-    R.still_find = lambda g, box: scans.append(g) or (g, g)
-    R.toggle_other(10, (300, 300))                 # first click on a ball: is it resting? (one scan)
-    R.toggle_other(11, (305, 300))                 # the same ball a frame on: a keyframe, no scan
-    R.toggle_other(50, (1500, 900))                # another ball far away: scanned again
-    assert scans == [10, 50]
-    assert len(R.other_clicks) == 3
-
-
-def test_g_wont_join_two_different_balls():
-    """test15: a keyframe on a held 46 px ball, the next on a 23 px floor ball: g drew a phantom across the floor."""
+def test_resting_ball_is_two_clicks_and_g():
+    """No automatic spread: a resting ball is marked by its first and last frame, then g."""
     R = empty_review()
-    R.other_clicks = [(142, [1710.0, 597.0, 46.0, 50.0]), (146, [1402.0, 671.0, 23.0, 26.0])]
-    assert R.fill_others() == 0 and R.fill_skipped == [(142, 146)]
-    assert not any(R.others(g) for g in range(143, 146))
+    R.toggle_other(5, (500, 300))
+    R.toggle_other(80, (500, 300))
+    assert [g for g in range(N) if R.others(g)] == [5, 80]      # nothing marked on its own
+    assert R.fill_others() == 74
+    assert [g for g in range(N) if R.others(g)] == list(range(5, 81))

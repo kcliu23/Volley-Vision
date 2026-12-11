@@ -9,7 +9,7 @@ Run it INSIDE a sandbox (scripts/sandbox.sh): the tool saves to ./data/verified/
         --keys "p P q" --evidence <dir>
 
 Keys (space separated): one character ("p", "P", "m", "1", "a"), or
-    esc  enter  space  wait:N (N idle polls; playback advances)  click:X,Y (left click at window pixels)
+    esc  enter  space  wait:N (N idle polls; playback advances)  click:X,Y (left click at window pixels)  sclick:X,Y (shift+click)
 A final "q" (save and quit) is added if missing. Writes to --evidence:
     NNN_<key>.png       the window right after each key
     keys.txt            the keys as sent
@@ -89,10 +89,12 @@ def main():
         if k.startswith("wait:"):
             state["idle"], state["wait_name"], state["pending"] = int(k[5:]), state["pending"], None
             return -1
-        if k.startswith("click:"):
-            x, y = (int(v) for v in k[6:].split(","))
+        if k.startswith(("click:", "sclick:")):
+            x, y = (int(v) for v in k.split(":", 1)[1].split(","))
             if state["mouse"]:
-                state["mouse"](cv2.EVENT_LBUTTONDOWN, x, y, 0, None)
+                state["mouse"](cv2.EVENT_MOUSEMOVE, x, y, 0, None)
+                state["mouse"](cv2.EVENT_LBUTTONDOWN, x, y,
+                               cv2.EVENT_FLAG_SHIFTKEY if k.startswith("s") else 0, None)
             return -1
         return {"esc": 27, "enter": 13, "space": 32}.get(k, ord(k[0]))
 
