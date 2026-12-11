@@ -34,10 +34,10 @@ it resumes where you left off.
   other balls    mark EVERY volleyball that isn't the game ball (spare balls, one on the sideline,
                  one held by someone): WASB is then never taught that a real ball is "nothing".
                  orange = other balls you marked; grey = YOLO suggestions (often a clock: ignore)
-                 shift+click a ball     marks it. If it sits still, it's marked in every frame it
-                                        stays there (checked by its look, a few seconds)
-                 moving ball            shift+click it every time it changes direction, then g:
-                                        straight lines between all those clicks
+                 shift+click a ball     marks it in THIS frame only (nothing automatic)
+                 then g                 straight lines between your shift+clicks: a resting ball =
+                                        click its first and last frame; a moving ball = click it
+                                        every time it changes direction. One ball per g
                  shift+click orange     wrong box: removed from this frame to the end of its stretch
                                         (option+shift+click: back to its start)
                  r / R                  remove the orange box under the mouse / every orange box,
@@ -237,17 +237,6 @@ class Review:
         return out
 
     crop_find = None         # set by review(): (frame, spot) -> YOLO boxes on a full-res crop there
-    still_find = None        # set by review(): (frame, box) -> (a, b) frames a resting ball stays put
-
-    def _add_still(self, f: int, box, frames: dict) -> dict:
-        """frames + every frame the clicked ball rests at the same spot (checked by its look)."""
-        if self.still_find is None:
-            return frames
-        a, b = self.still_find(f, box)
-        for g in range(a, b + 1):
-            frames.setdefault(g, [round(float(box[0]), 1), round(float(box[1]), 1),
-                                  round(float(box[2]), 1), round(float(box[3]), 1)])
-        return frames
     start_follow = None      # set by review(): (frame, box) -> remember what this ball looks like
 
     def _boxes_or_crop(self, g: int, spot) -> list:
@@ -322,9 +311,10 @@ class Review:
         r = max(self.ball, 12.0)
         i = self._nearest(self.others(f), xy, r)
         if not self.follow:
-            # default: mark the ball here; a still ball everywhere it stays (by its look); a moving
-            # ball by keyframes (g draws straight lines between them). No following through YOLO's
-            # boxes: YOLO rarely sees spare balls, and in a crowd it drifts onto heads and knees.
+            # default: mark the ball in THIS frame only, as a keyframe; g draws straight lines
+            # between keyframes (a resting ball: its first and last frame). Nothing automatic: a
+            # look-based "still ball" spread marked 391 wrong frames on test15 and every fix left
+            # boxes behind. No following through YOLO's boxes either (it drifts onto heads, knees).
             if i is not None:
                 return self._remove_other(f, i, backward)
             k = self._nearest(self.suggestions(f), xy, r)
@@ -334,22 +324,12 @@ class Review:
                 box = list(crop_box) if crop_box is not None else \
                     [round(float(xy[0]), 1), round(float(xy[1]), 1), self.ball, self.ball]
             box = [round(float(v), 1) for v in box[:4]]
-            # near your last keyframe (the moving ball you're clicking, a few frames on): skip the
-            # resting-ball check, which reads the whole video (~4 s on a 20 s clip)
-            moving = any(0 < abs(g - f) <= KEY_NEAR_F and ((b[0] - box[0]) ** 2 + (b[1] - box[1]) ** 2) ** 0.5
-                         <= KEY_NEAR_BW * self.ball for g, b in self.other_clicks)
-            frames = {f: box} if moving else self._add_still(f, box, {f: box})
-            new = {g: b for g, b in frames.items()
-                   if not any(((o[0] - b[0]) ** 2 + (o[1] - b[1]) ** 2) ** 0.5 <= self.ball for o in self.others(g))}
-            self._push(list(new) or [f])
-            for g, b in new.items():
-                self.others_edit[g] = self.others(g) + [b]
-            if len(frames) > 1:
-                return f"still ball: marked in {len(frames)} frames ({min(frames)}-{max(frames)})"
+            self._push([f])
+            self.others_edit[f] = self.others(f) + [box]
             self.other_clicks = [c for c in self.other_clicks if c[0] != f] + [(f, box)]
             n = len(self.other_clicks)
             return (f"marked (keyframe {n})" + ("   g: straight lines between the keyframes" if n > 1
-                                                 else "   moving? click it again a few frames on, then g"))
+                                                 else "   click it again (its last frame, or where it turns), then g"))
         if i is not None:                                  # an orange ball: cut it from here (as with F off)
             return self._remove_other(f, i, backward)
         i = self._nearest(self.suggestions(f), xy, r)
@@ -392,11 +372,7 @@ class Review:
         if len(keys) < 2:
             return 0
         todo = {}
-        self.fill_skipped = []
         for (a, pa), (b, pb) in zip(keys, keys[1:]):
-            if max(pa[2], pb[2]) > FILL_SIZE_RATIO * min(pa[2], pb[2]):
-                self.fill_skipped.append((a, b))      # two different balls (test15: a held 46 px ball
-                continue                              # joined to a 23 px floor ball across empty floor)
             for g in range(a + 1, b):
                 w = (g - a) / (b - a)
                 box = [round(pa[k] + w * (pb[k] - pa[k]), 1) for k in range(4)]
@@ -657,7 +633,6 @@ class Review:
     snap = True               # the review loop's z key turns snapping off for clicks and fills
     follow = False            # F: shift+click follows the ball through the clip (slow where YOLO can't see it)
     other_clicks: list = []   # (frame, box) shift+click keyframes since the last g (one moving ball)
-    fill_skipped: list = []   # (a, b) keyframe pairs the last g refused to join (sizes too different)
 
     def _set_interp(self, f: int, xy):
         """A filled frame: on the straight line, or on a YOLO box near it (snapping on)."""
@@ -896,57 +871,6 @@ class FrameSource:
         return self.cv2.imdecode(np.frombuffer(b, np.uint8), self.cv2.IMREAD_COLOR)
 
 
-KEY_NEAR_F, KEY_NEAR_BW = 60, 10   # a shift+click this close (frames, ball-widths) to a keyframe continues that moving ball
-FILL_SIZE_RATIO = 1.5              # g won't join two keyframes whose boxes differ more than this: not one ball
-
-
-def still_span(video: str, f: int, box, ball: float, fps: float, n: int, step_s: float = 0.25,
-               min_corr: float = 0.7, max_hidden_s: float = 4.0, log=print):
-    """Frames (a, b) around f where a resting ball stays at box's spot. One pass over the video,
-    looking at that spot every step_s seconds: its picture there vs at frame f (normalized
-    correlation, no YOLO). Out of sight for up to max_hidden_s (a player walking in front) and
-    back at the spot = still there. Returns (f, f) when it isn't resting (it moved away)."""
-    import cv2
-    step = max(1, int(round(step_s * fps)))
-    r = int(max(8, 0.6 * max(box[2], box[3], ball)))           # patch half-size
-    pad = int(0.3 * ball) + 1                                   # allowed wobble (jitter, compression)
-    x, y = int(round(box[0])), int(round(box[1]))
-    cap = cv2.VideoCapture(str(video))
-    W, H = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    x0, y0, x1, y1 = x - r - pad, y - r - pad, x + r + pad + 1, y + r + pad + 1
-    if x0 < 0 or y0 < 0 or x1 > W or y1 > H:
-        cap.release()
-        return f, f                                             # too close to the edge to compare
-    win, g = {}, 0
-    while g < n:
-        if not cap.grab():
-            break
-        if (g - f) % step == 0:
-            ok, img = cap.retrieve()
-            if ok:
-                win[g] = cv2.cvtColor(img[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
-        g += 1
-    cap.release()
-    if f not in win:
-        return f, f
-    ref = win[f][pad:-pad, pad:-pad]
-    if float(ref.std()) < 2.0:                                  # a flat patch: nothing to recognise
-        return f, f
-
-    def there(g):
-        return float(cv2.matchTemplate(win[g], ref, cv2.TM_CCOEFF_NORMED).max()) >= min_corr
-
-    hidden = int(round(max_hidden_s * fps))
-    ends = []
-    for d in (+1, -1):
-        last, g = f, f + d * step
-        while g in win and abs(g - last) <= hidden + step:
-            if there(g):
-                last = g
-            g += d * step
-        ends.append(last)
-    log(f"[review] resting ball at ({x}, {y}): frames {ends[1]}-{ends[0]}")
-    return ends[1], ends[0]
 
 
 class FullFrames:
@@ -1263,27 +1187,6 @@ def review(video: str, test: bool = False):
         return None if best is None else best[1]
     Follower(video, R, yolo).attach()
 
-    def find_still(g, box):
-        """A quick look first (frames already in memory, ~1/3 s on each side): if the ball isn't
-        at the same spot there, it's moving: no full scan (that takes a few seconds)."""
-        a = src.get(g)
-        h = int(max(5, 0.6 * max(box[2], box[3], R.ball) * scale))
-        x, y = int(round(box[0] * scale)), int(round(box[1] * scale))
-        pad = max(2, int(0.3 * R.ball * scale))
-        if a is not None and h + pad < x < a.shape[1] - h - pad and h + pad < y < a.shape[0] - h - pad:
-            ref = cv2.cvtColor(a[y - h:y + h, x - h:x + h], cv2.COLOR_BGR2GRAY)
-            looks = []
-            for k in (-20, -10, -5, 5, 10, 20):               # any match = maybe still: do the full scan
-                b = src.get(g + k) if 0 <= g + k < R.n else None
-                if b is not None and ref.std() >= 2.0:
-                    win = cv2.cvtColor(b[y - h - pad:y + h + pad, x - h - pad:x + h + pad], cv2.COLOR_BGR2GRAY)
-                    looks.append(float(cv2.matchTemplate(win, ref, cv2.TM_CCOEFF_NORMED).max()) >= 0.7)
-            if looks and not any(looks):
-                return g, g
-        print("[review] checking where this ball rests (a few seconds) ...", flush=True)
-        return still_span(video, g, box, R.ball, P["fps"], R.n)
-    R.still_find = find_still
-
     log_path = vp.parent / ".logs" / f"{stem}.log"            # what happened, for tracing problems
     log_path.parent.mkdir(parents=True, exist_ok=True)
     logged = {"msg": None}
@@ -1535,9 +1438,8 @@ def review(video: str, test: bool = False):
             msg, msg_t, playing = m, time.time(), False
         elif k == "g":
             m = R.fill_others(); save()
-            skip = "".join(f"  NOT joined {a}-{b}: sizes differ, two balls?" for a, b in R.fill_skipped)
-            msg, msg_t = ((f"other ball: filled {m} frames between the keyframes" if m
-                           else "shift+click the moving ball in two or more frames first") + skip), time.time()
+            msg, msg_t = (f"other ball: filled {m} frames between the keyframes" if m
+                          else "shift+click the ball in two or more frames first"), time.time()
         elif k == "F":
             R.follow = not R.follow
             msg, msg_t = ("F on: shift+click also follows with YOLO on crops where YOLO lost the ball (slow)"
