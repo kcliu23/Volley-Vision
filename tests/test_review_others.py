@@ -104,3 +104,11 @@ def test_keyframes_of_a_moving_ball_skip_the_slow_resting_check():
     R.toggle_other(50, (1500, 900))                # another ball far away: scanned again
     assert scans == [10, 50]
     assert len(R.other_clicks) == 3
+
+
+def test_g_wont_join_two_different_balls():
+    """test15: a keyframe on a held 46 px ball, the next on a 23 px floor ball: g drew a phantom across the floor."""
+    R = empty_review()
+    R.other_clicks = [(142, [1710.0, 597.0, 46.0, 50.0]), (146, [1402.0, 671.0, 23.0, 26.0])]
+    assert R.fill_others() == 0 and R.fill_skipped == [(142, 146)]
+    assert not any(R.others(g) for g in range(143, 146))
