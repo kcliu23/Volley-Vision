@@ -392,7 +392,11 @@ class Review:
         if len(keys) < 2:
             return 0
         todo = {}
+        self.fill_skipped = []
         for (a, pa), (b, pb) in zip(keys, keys[1:]):
+            if max(pa[2], pb[2]) > FILL_SIZE_RATIO * min(pa[2], pb[2]):
+                self.fill_skipped.append((a, b))      # two different balls (test15: a held 46 px ball
+                continue                              # joined to a 23 px floor ball across empty floor)
             for g in range(a + 1, b):
                 w = (g - a) / (b - a)
                 box = [round(pa[k] + w * (pb[k] - pa[k]), 1) for k in range(4)]
@@ -653,6 +657,7 @@ class Review:
     snap = True               # the review loop's z key turns snapping off for clicks and fills
     follow = False            # F: shift+click follows the ball through the clip (slow where YOLO can't see it)
     other_clicks: list = []   # (frame, box) shift+click keyframes since the last g (one moving ball)
+    fill_skipped: list = []   # (a, b) keyframe pairs the last g refused to join (sizes too different)
 
     def _set_interp(self, f: int, xy):
         """A filled frame: on the straight line, or on a YOLO box near it (snapping on)."""
@@ -892,6 +897,7 @@ class FrameSource:
 
 
 KEY_NEAR_F, KEY_NEAR_BW = 60, 10   # a shift+click this close (frames, ball-widths) to a keyframe continues that moving ball
+FILL_SIZE_RATIO = 1.5              # g won't join two keyframes whose boxes differ more than this: not one ball
 
 
 def still_span(video: str, f: int, box, ball: float, fps: float, n: int, step_s: float = 0.25,
@@ -1529,8 +1535,9 @@ def review(video: str, test: bool = False):
             msg, msg_t, playing = m, time.time(), False
         elif k == "g":
             m = R.fill_others(); save()
-            msg, msg_t = (f"other ball: filled {m} frames between the keyframes" if m
-                          else "shift+click the moving ball in two or more frames first"), time.time()
+            skip = "".join(f"  NOT joined {a}-{b}: sizes differ, two balls?" for a, b in R.fill_skipped)
+            msg, msg_t = ((f"other ball: filled {m} frames between the keyframes" if m
+                           else "shift+click the moving ball in two or more frames first") + skip), time.time()
         elif k == "F":
             R.follow = not R.follow
             msg, msg_t = ("F on: shift+click also follows with YOLO on crops where YOLO lost the ball (slow)"
