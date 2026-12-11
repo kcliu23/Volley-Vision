@@ -56,7 +56,9 @@ it resumes where you left off.
                         type a number + Enter (a player with no box: hidden, not detected);
                         any other key skips. Saved: touched_by (number) + touched_box (their
                         pose box, so the touch is tied to that person in the pose data)
-                        9 rally over: the ball is dead (not a touch). Serve -> rally over marks
+                        9 rally over: the ball is dead (not a touch). Mark the frame it first hits
+                        the floor, a wall or an object (a deflection off a player is still live);
+                        if it leaves the picture for good, its last visible frame. Serve -> rally over marks
                         which frames are IN PLAY: the scores report those on their own
                  v      on a marked touch: NOT SEEN (toggle). The touch happened but you didn't
                         see it: hidden behind a player, or a serve hit off-screen / before the
