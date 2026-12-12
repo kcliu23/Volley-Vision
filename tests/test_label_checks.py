@@ -157,3 +157,10 @@ def test_off_arc_allows_more_on_a_fast_blurred_ball():
         L = {str(f): [100.0 + step * f, 500.0] for f in range(20)}
         L["10"] = [100.0 + step * 10, 515.0]
         assert (10 in ball_flags(L)) == flagged
+
+
+def test_who_outside_1_to_12_is_flagged():
+    """test21 286: a typed #32 put the touch on the far side (7-12) and bent the 3D."""
+    from core.common.label_checks import all_flags
+    f = all_flags({"labels": {}, "contacts": {"286": "hit"}, "touched_by": {"286": 32, "253": 11}})
+    assert list(f) == [286] and f[286].startswith("who:")
