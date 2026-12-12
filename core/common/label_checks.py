@@ -30,7 +30,9 @@ import numpy as np
 
 JUMP_X = 3.0            # [guess] a step this many times its neighbours' ...
 JUMP_MIN_PX = 25.0      # [guess] ... and at least this long
-ARC_PX = 10.0           # [guess] farther than this from the curve through 4 points on each side
+ARC_PX = 10.0           # [guess] farther than this from the curve through 4 points on each side ...
+ARC_BLUR = 0.25         # ... plus this x the ball's px per frame: a fast ball is a streak, and a click
+                        # anywhere on it is right (40-80 px/frame balls: 17% flagged vs 0.6% slow ones)
 TOUCH_NEAR = 4          # frames around a touch: the ball bends there, no arc check
 GUESS_RUN = 8           # [guess] this many filled-in frames in a row at a touch
 TURN_K = 4              # frames on each side for the ball's direction (turn)
@@ -92,7 +94,7 @@ def ball_flags(labels: dict, contacts: dict | None = None, src: dict | None = No
         nb = [step[g] for g in (a - 2, a - 1, a + 1, a + 2) if g in step]
         dt = max(T[a + 1] - T[a], 1.0)
         if len(nb) >= 2 and s / dt > JUMP_MIN_PX and s / dt > JUMP_X * max(np.median(nb), 1.0) and not near_touch(a):
-            out[a + 1] = f"jump: {s:.0f} px from frame {a} (around: {np.median(nb):.0f} px)"
+            out[a + 1] = f"jump: {s:.0f} px. Box on the ball? no: click it / fine: b"
     for f in vis:
         if f in out or near_touch(f) or f in repeat:
             continue
@@ -104,11 +106,11 @@ def ball_flags(labels: dict, contacts: dict | None = None, src: dict | None = No
         A = np.c_[np.ones_like(t), t, t * t]
         coef, *_ = np.linalg.lstsq(A, P, rcond=None)
         r = float(np.linalg.norm(coef[0] - pts[f]))
-        if r > ARC_PX:
-            out[f] = f"off arc: {r:.0f} px from the curve through its neighbours"
+        if r > ARC_PX + ARC_BLUR * float(np.linalg.norm(coef[1])):
+            out[f] = f"off arc: {r:.0f} px. Box on the ball? no: click it / a touch: m / fine: b"
     for f in frames:
         if labels[f] in ("none",) and pts.get(f - 1) is not None and pts.get(f + 1) is not None:
-            out.setdefault(f, "blink: no ball here, a ball just before and after")
+            out.setdefault(f, "blink: ball gone 1 frame. See it? click it / covered: h / truly gone: b")
     if src:
         src = {int(k): v for k, v in src.items()}
         run = []
@@ -117,7 +119,7 @@ def ball_flags(labels: dict, contacts: dict | None = None, src: dict | None = No
                 run.append(f)
                 continue
             if len(run) >= GUESS_RUN and any(near_touch(g) for g in run):
-                out.setdefault(run[0], f"guessed: {len(run)} filled-in frames ({run[0]}-{run[-1]}) at a touch")
+                out.setdefault(run[0], f"guessed: {len(run)} frames {run[0]}-{run[-1]} at a touch. Step d, click the ball where it's wrong")
             run = [f] if src.get(f) == "interp" else []
     return out
 
@@ -127,19 +129,19 @@ def touch_flags(contacts: dict) -> dict[int, str]:
     out: dict[int, str] = {}
     for (f, a), (g, b) in zip(c, c[1:]):
         if g - f == 2 and a == b and a not in ("dead", "serve"):
-            out[g] = f"gap: {a} at {f} and {g}, nothing at {f + 1}: one touch (mark {f + 1}) or two?"
+            out[g] = f"gap: {a} at {f} and {g}. One touch? go to {f + 1}, m / two touches: b"
         if g - f == 1 and a != b and "dead" not in (a, b):
-            out[g] = f"mixed: {a} at {f}, {b} at {g} (one touch, one type)"
+            out[g] = f"mixed: {a} at {f}, {b} at {g}. One touch = one type: m on the wrong one, m + right type"
     serve_open = None
     for f, v in c:
         if v == "serve":
             if serve_open is not None and f - serve_open > 3:
-                out.setdefault(f, f"no end: the serve at {serve_open} has no 'rally over' (9) before this serve")
+                out.setdefault(f, f"no end: rally from {serve_open} never ends. Find where the ball dies, m 9")
             if serve_open is None or f - serve_open > 3:
                 serve_open = f
         elif v == "dead":
             if serve_open is None and dict(c).get(f - 1) != "dead":   # a run of "rally over" frames is one end
-                out.setdefault(f, "no serve: this rally has no serve mark (1) before it")
+                out.setdefault(f, "no serve: go to the serve hit, m 1 (hit off-screen: m 1 at first sight, then v)")
             serve_open = None
     return out
 
@@ -191,7 +193,7 @@ def turn_flags(labels: dict, contacts: dict) -> dict[int, str]:
             best[f] = t
     for f in sorted(best):
         if best[f] >= max(best.get(g, 0.0) for g in range(f - TURN_K, f + TURN_K + 1)):
-            out[f] = "turn: the ball turns sharply here, no touch marked: a touch? (m + type; v if hidden) or the floor (9)"
+            out[f] = "turn: sharp turn, no touch. A touch: m + type (hidden: then v) / floor: m 9 / fine: b"
     hidden = sorted(f for f, v in labels.items() if v == "hidden")
     runs = []
     for f in hidden:
@@ -204,8 +206,7 @@ def turn_flags(labels: dict, contacts: dict) -> dict[int, str]:
             continue
         t = turn(vel(range(a - TURN_K - 2, a)), vel(range(b + 1, b + TURN_K + 3)))
         if t > TURN_MIN:
-            out.setdefault(a, f"turn: the ball comes out of hidden {a}-{b} going another way, no touch marked: "
-                              f"a touch behind a player? (m + type, then v) or the floor (9)")
+            out.setdefault(a, f"turn: behind a player ({a}-{b}). Touched there? m + type, then v / floor: m 9 / fine: b")
     return out
 
 
@@ -215,8 +216,8 @@ def flight_flags(flights: list) -> dict[int, str]:
     for fl in flights:
         px, v = fl.get("median_px") or 0.0, fl.get("speed_start_mps") or 0.0
         if px > FLIGHT_FIT_PX or v > FLIGHT_SPEED:
-            out[int(fl["f0"])] = (f"flight: {fl['f0']}-{fl['f1']} isn't one arc in 3D ({px:.0f} px, {v:.0f} m/s): "
-                                  f"missed touch? block m 5, floor m 9")
+            out[int(fl["f0"])] = (f"flight: {fl['f0']}-{fl['f1']} impossible ({px:.0f} px, {v:.0f} m/s). Missed touch "
+                                  f"or floor: m / box off the ball: click")
     return out
 
 

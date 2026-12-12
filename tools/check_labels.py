@@ -67,7 +67,7 @@ def player_flags(ids: dict, cam) -> dict[int, str]:
         for n, bs in seen.items():
             apart = [i for i in range(1, len(bs)) if _iou(bs[0], bs[i]) < 0.3]   # two boxes on ONE person: not yours
             if apart:
-                out.setdefault(f, f"#{n} on {len(apart) + 1} people")
+                out.setdefault(f, f"#{n} on {len(apart) + 1} people: in label_players, renumber the wrong one")
     for n, L in side_runs.items():
         cur, run = None, []
         for f, s in L:
@@ -77,7 +77,7 @@ def player_flags(ids: dict, cam) -> dict[int, str]:
             if s != cur:
                 run.append((f, s))
                 if len(run) >= SIDE_HOLD and all(x[1] == s for x in run):
-                    out.setdefault(run[0][0], f"#{n} moves to the other side of the net and stays (a swap? or feet hidden)")
+                    out.setdefault(run[0][0], f"#{n} switches side of the net: wrong person? renumber in label_players / real swap or feet hidden: fine")
                     cur, run = s, []
             else:
                 run = []
