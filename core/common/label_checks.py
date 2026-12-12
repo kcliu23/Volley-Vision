@@ -41,7 +41,7 @@ TURN_MIN_PX = 4.0       # px/frame: slower (a high ball near its top, far court)
 TURN_FREE = 8           # frames: no touch / rally mark this close
 TURN_HIDDEN_MAX = 30    # frames: a hidden stretch longer than this isn't judged
 FLIGHT_FIT_PX = 10.0    # [guess] 3D flight this far off its points (median): not one arc (good ones: 1-7 px)
-FLIGHT_SPEED = 40.0     # [guess] m/s at its start: faster than any hit at this level
+FLIGHT_SPEED = 30.0     # [guess] m/s (108 km/h) at its start: faster than any rec spike (test19 spike: 23.5)
 
 
 def _xy(labels: dict, f: int):
