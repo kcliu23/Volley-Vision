@@ -13,7 +13,8 @@ Ball (labels: frame -> [x, y] | "none" | "hidden" | "skip"):
 Touches (contacts: frame -> type):
     gap       the same touch type two frames apart: one touch, or two? (a gap splits a touch)
     mixed     consecutive marked frames with different types
-    no serve  a rally (ends with "rally over") with no serve mark before it
+    no serve  a rally (ends with "rally over") with no serve mark before it (fine when the clip
+              starts mid-rally: evaluation.inplay counts it in play from frame 0)
     no end    a serve with no "rally over" before the next serve
     turn      in play, the ball turns sharply (or comes out of a hidden stretch going another way)
               with no touch marked near: a touch you missed, or one behind a player (m + type, then
@@ -141,7 +142,7 @@ def touch_flags(contacts: dict) -> dict[int, str]:
                 serve_open = f
         elif v == "dead":
             if serve_open is None and dict(c).get(f - 1) != "dead":   # a run of "rally over" frames is one end
-                out.setdefault(f, "no serve: go to the serve hit, m 1 (hit off-screen: m 1 at first sight, then v)")
+                out.setdefault(f, "no serve: serve in the video? m 1 at the hit / clip starts mid-rally: fine, b")
             serve_open = None
     return out
 
