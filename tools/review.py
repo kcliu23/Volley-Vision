@@ -23,7 +23,8 @@ it resumes where you left off.
                         filled frame snaps to a YOLO box near the line, like a click)
                  I      fill between ALL your clicks in this segment (held / slow ball:
                         click it every 10-20 frames, then press I once)
-  accept         Enter  accept the segment you're in and go to the next unchecked one
+  accept         Enter  accept the segment you're in and go to the next unchecked one (q warns
+                        when a segment is still unaccepted)
                  y      accept the whole clip (after watching it all)
   move           f      next flagged frame     j / k  previous / next segment
                  b      next frame to re-check in YOUR labels (purple ticks): a ball that jumps, sits
@@ -699,6 +700,11 @@ class Review:
             if not all(self.is_reviewed(f) for f in (s["f0"], s["f1"], (s["f0"] + s["f1"]) // 2)):
                 return i
         return None
+
+    def unaccepted(self) -> list[tuple[int, int]]:
+        """(f0, f1) of every segment not accepted yet (Enter / y): its untouched frames aren't labels."""
+        return [(s["f0"], s["f1"]) for s in self.P["segments"]
+                if not all(self.is_reviewed(f) for f in (s["f0"], s["f1"], (s["f0"] + s["f1"]) // 2))]
 
     def next_doubt(self, f: int) -> int | None:
         seg = self.P["segments"][self.segment_of(f)]
@@ -1482,12 +1488,21 @@ def review(video: str, test: bool = False):
             print(__doc__)
             msg, msg_t = "help printed in the terminal", time.time()
         elif k == "q" or key == 27:
+            todo = R.unaccepted()
+            if todo and not state.get("quit_warned"):        # test13/17/18/19: Enter took only the last segment
+                state["quit_warned"] = True
+                msg, msg_t, playing = ("NOT ACCEPTED: frames " + ", ".join(f"{a}-{b}" for a, b in todo)
+                                       + "  (y accepts the whole clip)   q again: quit anyway"), time.time(), False
+                continue
             save()
             log(f"saved and quit ({sum(1 for v in R.others_edit.values() if v)} frames with other balls)")
             break
         seg_i = R.segment_of(f) if not (P["segments"][seg_i]["f0"] <= f <= P["segments"][seg_i]["f1"]) else seg_i
     cv2.destroyAllWindows()
     done, tot = R.progress()
+    if R.unaccepted():
+        print(f"[review] {stem}: NOT ACCEPTED, frames " + ", ".join(f"{a}-{b}" for a, b in R.unaccepted())
+              + ": their unchanged frames aren't labels yet (reopen, watch, y)")
     print(f"[review] {stem}: checked {done}/{tot} frames, {sum(1 for f in R.src if R.is_edited(f))} edited  →  {vp}")
 
 
