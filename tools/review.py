@@ -486,7 +486,8 @@ class Review:
         """Frames to re-check in your labels (core.common.label_checks), cached until an edit."""
         if self._checks is None:
             from core.common.label_checks import all_flags
-            self._checks = all_flags({"labels": self.labels, "contacts": self.contacts, "src": self.src}, self.flights)
+            self._checks = all_flags({"labels": self.labels, "contacts": self.contacts, "src": self.src,
+                                      "touched_by": self.touched_by}, self.flights)
         return self._checks
 
     def next_check(self, f: int) -> int | None:
@@ -1302,7 +1303,11 @@ def review(video: str, test: bool = False):
                 continue
             txt, sug = state["who_txt"], state["who_sug"]
             state["who"], state["who_txt"], state["who_sug"] = None, "", None
-            if key in (13, 10) and txt and 1 <= int(txt) <= 99:
+            if key in (13, 10) and txt and not 1 <= int(txt) <= 12:    # test21 286: "32" sent the 3D over the net
+                state["who"], state["who_sug"] = g, sug                 # still asking: type it again
+                msg, msg_t = f"#{int(txt)}? players are 1-12 (1-6 near, 7-12 far): type the number again + Enter", time.time()
+                continue
+            if key in (13, 10) and txt:
                 p = players.with_number(g, int(txt)) if players else None
                 R.set_toucher(g, int(txt), p["box"] if p else None); save()
                 msg, msg_t = (f"touch at frame {g}: {R.contacts.get(g)} by #{int(txt)}"

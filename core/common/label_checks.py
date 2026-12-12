@@ -237,6 +237,8 @@ def all_flags(verified: dict, flights: list | None = None) -> dict[int, str]:
     contacts = verified.get("contacts") or {}
     flags = ball_flags(verified.get("labels") or {}, contacts, verified.get("src"))
     for f, why in (list(touch_flags(contacts).items()) + list(turn_flags(verified.get("labels") or {}, contacts).items())
-                   + list(flight_flags(flights or []).items())):
+                   + list(flight_flags(flights or []).items())
+                   + [(int(g), f"who: #{n}, but players are 1-12. m (removes it), m + type again, then the number")
+                      for g, n in (verified.get("touched_by") or {}).items() if not 1 <= int(n) <= 12]):
         flags[f] = why if f not in flags else flags[f] + "; " + why
     return dict(sorted(flags.items()))
