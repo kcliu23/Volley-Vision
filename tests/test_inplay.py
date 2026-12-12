@@ -25,3 +25,10 @@ def test_two_rallies():
 
 def test_next_serve_ends_a_rally_without_its_own_mark():
     assert in_play(clip({10: "serve", 60: "serve"})) == set(range(10, 100))
+
+
+def test_clip_that_starts_mid_rally_is_in_play_until_its_first_dead():
+    """test22: starts on a set, dead at 337, no serve."""
+    assert in_play(clip({0: "set", 40: "hit", 60: "dead"})) == set(range(0, 61))
+    assert in_play(clip({0: "set", 40: "hit", 60: "dead", 70: "serve"})) == set(range(0, 61)) | set(range(70, 100))
+    assert in_play(clip({60: "dead"})) is None             # a dead alone isn't a rally
