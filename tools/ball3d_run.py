@@ -72,6 +72,10 @@ def positions(stem: str, track: dict, labels: bool, contacts: dict | None = None
     return uv, w
 
 
+SPOT_MAX_X, SPOT_MAX_Y = 12.0, 7.5     # m: a named player's spot beyond the court + 3 m isn't their feet
+SPOT_WRONG_SIDE_M = 1.0                # m: nor one this far onto the other team's side of the net
+
+
 def _named_player(poses, plabels, cam, fps):
     """named(frame, number) -> {"side", "spot"}: the side from the number (1-6 near, 7-12 far) and,
     when that player has a box (pose.json + your numbers), where they stood: the lowest box bottom
@@ -87,7 +91,12 @@ def _named_player(poses, plabels, cam, fps):
                     best = ((p["box"][0] + p["box"][2]) / 2, p["box"][3])
         if best is not None:
             g = cam.floor_point([best], 0.0)[0]
-            out["spot"] = (float(g[0]), float(g[1]))
+            # a box bottom that isn't the feet (in the air, legs hidden behind the net or a player)
+            # lands far away: off the court or on the other side. Then only the side is known
+            # (test19 647: #12 at the net put at x 18.7 m -> a 37 px / 87 m/s flight; 52 of 166 named)
+            if (np.isfinite(g[:2]).all() and abs(g[0]) <= SPOT_MAX_X and abs(g[1]) <= SPOT_MAX_Y
+                    and g[0] * out["side"] >= -SPOT_WRONG_SIDE_M):
+                out["spot"] = (float(g[0]), float(g[1]))
         return out
     return named
 
