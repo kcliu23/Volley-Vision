@@ -64,7 +64,10 @@ def player_feet(ids: dict, cam, f: int, fps: float) -> dict[int, np.ndarray]:
             x0, y0, x1, y1 = b["box"]
             if n not in low or y1 > low[n][1]:
                 low[n] = ((x0 + x1) / 2, y1)
-    return {n: cam.floor_point([uv], 0.0)[0][:2] for n, uv in low.items()}
+    from tools.ball3d_run import SPOT_MAX_X, SPOT_MAX_Y
+    out = {n: cam.floor_point([uv], 0.0)[0][:2] for n, uv in low.items()}
+    # a box bottom off the court isn't the feet (in the air / legs hidden): no spot, no "too far" flag
+    return {n: g for n, g in out.items() if np.isfinite(g).all() and abs(g[0]) <= SPOT_MAX_X and abs(g[1]) <= SPOT_MAX_Y}
 
 
 def _seen(ids: dict, f: int, ball_uv) -> bool:
