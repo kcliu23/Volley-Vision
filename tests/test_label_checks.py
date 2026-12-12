@@ -148,3 +148,12 @@ def test_flight_check_flags_impossible_label_flights():
     assert set(flight_flags([good, bad_fit, bad_speed])) == {345, 648}
     assert all_flags({"labels": {}, "contacts": {}}, [bad_fit])[345].startswith("flight:")
     assert all_flags({"labels": {}, "contacts": {}}) == {}
+
+
+def test_off_arc_allows_more_on_a_fast_blurred_ball():
+    """A click 15 px off on a slow ball is flagged; on a 60 px/frame streak it is fine."""
+    from core.common.label_checks import ball_flags
+    for step, flagged in ((5, True), (60, False)):
+        L = {str(f): [100.0 + step * f, 500.0] for f in range(20)}
+        L["10"] = [100.0 + step * 10, 515.0]
+        assert (10 in ball_flags(L)) == flagged
