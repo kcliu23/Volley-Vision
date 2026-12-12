@@ -92,3 +92,13 @@ def test_resting_ball_is_two_clicks_and_g():
     assert [g for g in range(N) if R.others(g)] == [5, 80]      # nothing marked on its own
     assert R.fill_others() == 74
     assert [g for g in range(N) if R.others(g)] == list(range(5, 81))
+
+
+def test_unaccepted_lists_segments_enter_never_took():
+    """test18: Enter at the end accepted only the last segment; q must say which frames aren't labels."""
+    R = empty_review()
+    R.P["segments"] = [{"f0": 0, "f1": 59}, {"f0": 60, "f1": N - 1}]
+    R.accept(60, N - 1)
+    assert R.unaccepted() == [(0, 59)]
+    R.accept(0, 59)
+    assert R.unaccepted() == []
