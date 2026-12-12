@@ -18,6 +18,11 @@ Touches (contacts: frame -> type):
     turn      in play, the ball turns sharply (or comes out of a hidden stretch going another way)
               with no touch marked near: a touch you missed, or one behind a player (m + type, then
               v: not seen), or the floor (9)
+
+3D from your labels (output/<clip>/ball3d_labels.json, tools.labeled; as of its last run):
+    flight    one flight between your touches that no single arc fits (way off the points, or an
+              impossible speed): a touch is missing in between, usually a block or the floor (9).
+              test15/test19: 117 px / 87 m/s flights, each one a block or landing never marked
 """
 from __future__ import annotations
 
@@ -35,6 +40,8 @@ TURN_MIN = 1.0          # [guess] change of velocity / the faster speed: at your
 TURN_MIN_PX = 4.0       # px/frame: slower (a high ball near its top, far court) is label jitter
 TURN_FREE = 8           # frames: no touch / rally mark this close
 TURN_HIDDEN_MAX = 30    # frames: a hidden stretch longer than this isn't judged
+FLIGHT_FIT_PX = 10.0    # [guess] 3D flight this far off its points (median): not one arc (good ones: 1-7 px)
+FLIGHT_SPEED = 40.0     # [guess] m/s at its start: faster than any hit at this level
 
 
 def _xy(labels: dict, f: int):
@@ -202,9 +209,33 @@ def turn_flags(labels: dict, contacts: dict) -> dict[int, str]:
     return out
 
 
-def all_flags(verified: dict) -> dict[int, str]:
+def flight_flags(flights: list) -> dict[int, str]:
+    """{first frame: reason} for each 3D flight (from your labels) that can't be one arc."""
+    out = {}
+    for fl in flights:
+        px, v = fl.get("median_px") or 0.0, fl.get("speed_start_mps") or 0.0
+        if px > FLIGHT_FIT_PX or v > FLIGHT_SPEED:
+            out[int(fl["f0"])] = (f"flight: {fl['f0']}-{fl['f1']} isn't one arc in 3D ({px:.0f} px, {v:.0f} m/s): "
+                                  f"missed touch? block m 5, floor m 9")
+    return out
+
+
+def labels_flights(stem: str, output=None) -> list:
+    """The flights of output/<clip>/ball3d_labels.json (tools.labeled), [] if it isn't there."""
+    import json
+
+    from core.common import paths
+    p = paths.clip_dir(stem, output or paths.OUTPUT) / "ball3d_labels.json"
+    try:
+        return json.load(open(p)).get("flights") or []
+    except (OSError, ValueError):
+        return []
+
+
+def all_flags(verified: dict, flights: list | None = None) -> dict[int, str]:
     contacts = verified.get("contacts") or {}
     flags = ball_flags(verified.get("labels") or {}, contacts, verified.get("src"))
-    for f, why in list(touch_flags(contacts).items()) + list(turn_flags(verified.get("labels") or {}, contacts).items()):
+    for f, why in (list(touch_flags(contacts).items()) + list(turn_flags(verified.get("labels") or {}, contacts).items())
+                   + list(flight_flags(flights or []).items())):
         flags[f] = why if f not in flags else flags[f] + "; " + why
     return dict(sorted(flags.items()))

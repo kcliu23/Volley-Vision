@@ -486,7 +486,7 @@ class Review:
         """Frames to re-check in your labels (core.common.label_checks), cached until an edit."""
         if self._checks is None:
             from core.common.label_checks import all_flags
-            self._checks = all_flags({"labels": self.labels, "contacts": self.contacts, "src": self.src})
+            self._checks = all_flags({"labels": self.labels, "contacts": self.contacts, "src": self.src}, self.flights)
         return self._checks
 
     def next_check(self, f: int) -> int | None:
@@ -634,6 +634,7 @@ class Review:
     snap = True               # the review loop's z key turns snapping off for clicks and fills
     follow = False            # F: shift+click follows the ball through the clip (slow where YOLO can't see it)
     other_clicks: list = []   # (frame, box) shift+click keyframes since the last g (one moving ball)
+    flights: list = []        # the 3D flights from your labels (tools.labeled), for the b list's flight check
 
     def _set_interp(self, f: int, xy):
         """A filled frame: on the straight line, or on a YOLO box near it (snapping on)."""
@@ -1124,6 +1125,8 @@ def review(video: str, test: bool = False):
         backup(vp, keep=5, content=V)                       # the labels as opened, one copy per session
     dp = paths.dets(stem)
     R = Review(P, V, json.load(open(dp))["frames"] if dp.exists() else None)
+    from core.common.label_checks import labels_flights
+    R.flights = labels_flights(stem)
     if test or Path(video).resolve().parent.name == paths.HOLDOUT.name:   # holdout/ clips are always test clips
         R.role = "test"
     from core.people.touchers import Players
