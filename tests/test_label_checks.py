@@ -137,3 +137,14 @@ def test_play_steps_keeps_speed():
     assert play_steps(0.030, 60, 2.0) == 3                          # 2x on 60 fps: skip frames to keep up
     assert play_steps(0.030, 60, 4.0) == 7
     assert play_steps(1.0, 60, 4.0) == 8                            # a slow draw doesn't leap
+
+
+def test_flight_check_flags_impossible_label_flights():
+    """test15 / test19: a missed block or landing makes the 3D force one 117 px / 87 m/s arc."""
+    from core.common.label_checks import all_flags, flight_flags
+    good = {"f0": 0, "f1": 81, "median_px": 2.3, "speed_start_mps": 8.2}
+    bad_fit = {"f0": 345, "f1": 406, "median_px": 117.2, "speed_start_mps": 43.1}
+    bad_speed = {"f0": 648, "f1": 668, "median_px": 6.0, "speed_start_mps": 87.4}
+    assert set(flight_flags([good, bad_fit, bad_speed])) == {345, 648}
+    assert all_flags({"labels": {}, "contacts": {}}, [bad_fit])[345].startswith("flight:")
+    assert all_flags({"labels": {}, "contacts": {}}) == {}

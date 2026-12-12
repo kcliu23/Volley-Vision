@@ -75,11 +75,11 @@ def _review_state(stem: str) -> tuple[bool, str]:
     if not vp.exists():
         return False, "no ball labels yet"
     V = json.load(open(vp))
-    from core.common.label_checks import all_flags
+    from core.common.label_checks import all_flags, labels_flights
     n_lab = sum(isinstance(v, list) for v in (V.get("labels") or {}).values())
     n_touch = len(V.get("contacts") or {})
     n_who = len(V.get("touched_by") or {})
-    flags = all_flags(V)
+    flags = all_flags(V, labels_flights(stem))
     return True, (f"{n_lab} ball frames, {n_touch} touch marks ({n_who} with who touched it), "
                   f"{len(flags)} to re-check (b in the tool)")
 

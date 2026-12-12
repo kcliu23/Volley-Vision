@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 from core.common import paths
-from core.common.label_checks import all_flags
+from core.common.label_checks import all_flags, labels_flights
 from core.people.player_labels import _iou
 
 SIDE_HOLD = 30            # frames a number must stay on the other side to count as a switch
@@ -89,7 +89,7 @@ def report(stem: str, output: str) -> list[tuple[int, str, str]]:
     rows = []
     vp = Path(paths.verified(stem))
     V = json.load(open(vp)) if vp.exists() else {}
-    for f, why in all_flags(V).items():
+    for f, why in all_flags(V, labels_flights(stem, output)).items():
         rows.append((f, why, "review"))
     ip = Path("data/player_ids") / f"{stem}.json"
     cam = None
