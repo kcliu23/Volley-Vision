@@ -25,7 +25,7 @@ from evaluation.rallies_eval import END_TOL_S, START_TOL_F, checked_span, edge_h
 def load(stem: str, output: str) -> dict | None:
     V = json.load(open(paths.verified(stem)))
     truth = truth_rallies(V.get("contacts") or {})
-    rej = [int(k) for k in (V.get("not_rally") or {})]
+    rej = [int(k) for k, x in (V.get("not_rally") or {}).items() if x in ("serve", "dead")]   # not touch guesses
     fps, n = float(V.get("fps") or 60.0), int(V["n"])
     span = checked_span(truth, rej, fps, n)
     d = Path(output) / stem

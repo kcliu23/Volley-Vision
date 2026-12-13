@@ -150,7 +150,7 @@ def main():
         V = json.load(open(paths.verified(s)))
         R = json.load(open(p))["rallies"]
         truth = truth_rallies(V.get("contacts") or {})
-        rejected = [int(k) for k in (V.get("not_rally") or {})]
+        rejected = [int(k) for k, x in (V.get("not_rally") or {}).items() if x in ("serve", "dead")]   # not touch guesses
         span = checked_span(truth, rejected, V.get("fps", 30), V["n"])
         if span is None:
             print(f"{s:16s} (no closed rally marked)")

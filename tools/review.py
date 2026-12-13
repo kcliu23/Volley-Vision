@@ -67,11 +67,13 @@ it resumes where you left off.
                         Mark it at your best-guess frame; grey tick. Not scored for timing or
                         reach, and a not-seen serve isn't used as "the serve starts far back"
                  M      jump to the next marked touch
-  rally guesses  p      jump to the next GUESSED serve / rally over (cyan ticks; from the 3D rally
-                        finder, output/<clip>/rallies.json) that you haven't marked yet
-                 P      accept the guess at this frame as it is (a serve guess often starts at the
-                        server's toss: step to the hit with a / d and mark it with m 1 instead)
-                 X      reject the guess at this frame: neither a serve nor a rally over (u undoes)
+  guesses        p      jump to the next GUESS you haven't marked yet (cyan ticks): a serve / rally
+                        over (the 3D rally finder, rallies.json) or a touch with its type (pass /
+                        set / hit / block: the 3D's touches + the rules, core.events; ~80% right)
+                 P      accept the guess at this frame as it is, then who touched it (a serve guess
+                        often starts at the toss: step to the hit with a / d and mark m 1 instead;
+                        a touch of another type or a frame off: m + the right type there)
+                 X      reject the guess at this frame: no serve / rally over / touch here (u undoes)
   other          u      undo                   t      toggle train / test clip
                  ?      help                   q/Esc  save and quit
 
@@ -83,11 +85,12 @@ at the top); green = accepted, yellow = your edits. Ball labels: data/verified/<
    "contacts": {"<frame>": "serve" | "pass" | "set" | "hit" | "block" | "dig" | "other"},   touches you marked
    "touched_by": {"<frame>": 7}, "touched_box": {"<frame>": [x0, y0, x1, y1]},  who touched it, when you said
    "unseen": [<frame>, ...],   touches marked but not seen (v): frame is a best guess
-   "not_rally": {"<frame>": "serve" | "dead"}}   rally guesses you rejected (X)
+   "not_rally": {"<frame>": "serve" | "dead" | touch type}}   guesses you rejected (X)
 """
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import sys
 import time
@@ -102,6 +105,7 @@ SPEEDS = [0.25, 0.5, 1.0, 2.0, 4.0]
 MAX_W, MAX_H = 1500, 860
 TIMELINE_H = 46
 TOP_H = 58          # info bar above the picture (never covers the ball)
+GUESS_NAME = {"dead": "rally over"}   # a guess's kind as shown (touch types and serve as they are)
 
 
 # ── review state (no GUI: testable on its own) ───────────────────────────────
@@ -497,19 +501,36 @@ class Review:
 
     GUESS_NEAR = 90                          # frames: a guess this close to your own mark of that kind is done
 
-    def load_guesses(self, rallies: list[dict]):
-        """The rally finder's rallies (rallies.json) as guesses: each start a serve, each end a rally over."""
+    GUESS_TOUCH_NEAR = 6                     # frames: a touch guess this close to any touch you marked is done
+    TOUCH_GUESS = {"reception": "pass", "dig": "pass", "set": "set", "attack": "hit", "block": "block"}
+
+    def load_guesses(self, rallies: list[dict], touches: list[dict] | None = None):
+        """The rally finder's rallies (rallies.json) as guesses: each start a serve, each end a rally
+        over; and the 3D's touches (touches.json) in each rally, typed by the rules (core.events)."""
         self.guesses = {}
         for r in rallies:
             self.guesses[int(r["f0"])] = "serve"
             self.guesses[int(r["f1"])] = "dead"
+        if touches:
+            from core.events import types_dp
+            for r in rallies:
+                ts = sorted((t for t in touches if r["f0"] - 3 <= t["frame"] <= r["f1"]), key=lambda t: t["frame"])
+                for t, k in zip(ts, types_dp(ts, serve_side=r.get("serve_side"))):
+                    if k in self.TOUCH_GUESS:
+                        self.guesses.setdefault(int(t["frame"]), self.TOUCH_GUESS[k])
 
     def open_guesses(self) -> list[int]:
         """Guesses you haven't marked or rejected yet (no mark or X of that kind within GUESS_NEAR frames)."""
         mine = {k: [g for g, x in list(self.contacts.items()) + list(self.not_rally.items()) if x == k]
                 for k in ("serve", "dead")}
-        return sorted(g for g, k in self.guesses.items()
-                      if not any(abs(g - h) <= self.GUESS_NEAR for h in mine[k]))
+        C = sorted(self.contacts)                # called while drawing every frame: bisect, not a scan
+
+        def done(g, k):
+            if k in mine:
+                return any(abs(g - h) <= self.GUESS_NEAR for h in mine[k])
+            i = bisect.bisect_left(C, g - self.GUESS_TOUCH_NEAR)
+            return g in self.not_rally or (i < len(C) and C[i] <= g + self.GUESS_TOUCH_NEAR)
+        return sorted(g for g, k in self.guesses.items() if not done(g, k))
 
     def next_guess(self, f: int) -> int | None:
         G = self.open_guesses()
@@ -524,7 +545,7 @@ class Review:
         return self.guesses[f]
 
     def reject_guess(self, f: int) -> str | None:
-        """X: the guess at f is neither a serve nor a rally over. It stops showing (saved as
+        """X: the guess at f is wrong (no serve / rally over / touch here). It stops showing (saved as
         not_rally, so it stays gone after a restart). Returns its kind, or None (no open guess here)."""
         if f not in self.guesses or f not in self.open_guesses():
             return None
@@ -1081,7 +1102,7 @@ def draw(cv2, img, R: Review, f: int, scale: float, seg_i: int, speed: float, pl
                "proposal": "proposal"}[src]
     shown = {"tracknet": "WASB only"}               # old name in the proposal files: finder point, no YOLO box
     note = msg or (("check: " + ", ".join(shown.get(x, x) for x in d) + "   ") if d and not R.is_edited(f) else "") + lab_txt \
-        + (f"   GUESS: {'serve' if R.guesses[f] == 'serve' else 'rally over'} (P accepts)" if f in R.guesses and f in R.open_guesses() else "") \
+        + (f"   GUESS: {GUESS_NAME.get(R.guesses[f], R.guesses[f])} (P accepts, X: wrong)" if f in R.guesses and f in R.open_guesses() else "") \
         + (f"   TOUCH: {R.contacts[f]}" + (" (NOT SEEN)" if f in R.unseen else "")
            + (f" by #{R.touched_by[f]}" if f in R.touched_by else "") if f in R.contacts else "")
     cv2.putText(img, note, (10, 48), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
@@ -1146,9 +1167,10 @@ def review(video: str, test: bool = False):
             return p["box"] if p else None
         R.box_at = box_at
     rp = paths.clip_dir(stem) / "rallies.json"           # the 3D rally finder's guesses (p / P)
+    tp = paths.clip_dir(stem) / "touches.json"           # ... and the 3D's touches, typed by the rules
     if rp.exists():
-        R.load_guesses(json.load(open(rp)).get("rallies", []))
-        print(f"[review] {stem}: {len(R.open_guesses())} guessed serves / rally overs to check (p jumps, P accepts)")
+        R.load_guesses(json.load(open(rp)).get("rallies", []), json.load(open(tp))["touches"] if tp.exists() else None)
+        print(f"[review] {stem}: {len(R.open_guesses())} guessed serves / rally overs / touches to check (p jumps, P accepts)")
     cam3d, ball3d = None, {}                  # a 3D from an earlier run: the suggestion also checks depth
     b3 = paths.clip_dir(stem) / "ball3d.json"
     cp = Path("data/cameras") / f"{stem}.json"
@@ -1215,6 +1237,18 @@ def review(video: str, test: bool = False):
         if ev == cv2.EVENT_LBUTTONDOWN:
             state["click"] = (x, y, bool(flags & cv2.EVENT_FLAG_SHIFTKEY), bool(flags & cv2.EVENT_FLAG_ALTKEY))
     cv2.setMouseCallback(WIN, on_mouse)
+
+    def ask_who(g: int, kind: str) -> str:
+        """After a touch is marked at g: ask who touched it (the nearest numbered player in yellow)."""
+        state["who"], state["who_txt"] = g, ""
+        lab = R.label(g)
+        xy = lab if isinstance(lab, list) else R.proposal(g)
+        X3 = (ball3d.get(str(g)) or {}).get("xyz")
+        sug = players.suggest(g, xy, cam3d if X3 else None, X3) if players and isinstance(xy, list) else None
+        state["who_sug"] = sug
+        return (f"touch at frame {g}: {kind} - who touched it? "
+                + (f"#{sug['number']} (yellow): Enter accepts; " if sug else "")
+                + ("click a player, or " if players else "") + "number + Enter; any other key: skip")
 
     last_step = time.time()
     while True:
@@ -1326,15 +1360,7 @@ def review(video: str, test: bool = False):
                 R.set_contact(f, Review.CONTACT_TYPES[k]); save()
                 msg, msg_t = f"touch at frame {f}: {Review.CONTACT_TYPES[k]}", time.time()
                 if Review.CONTACT_TYPES[k] != "dead":
-                    state["who"], state["who_txt"] = f, ""
-                    lab = R.label(f)
-                    xy = lab if isinstance(lab, list) else R.proposal(f)
-                    X3 = (ball3d.get(str(f)) or {}).get("xyz")
-                    sug = players.suggest(f, xy, cam3d if X3 else None, X3) if players and isinstance(xy, list) else None
-                    state["who_sug"] = sug
-                    msg = (f"touch at frame {f}: {Review.CONTACT_TYPES[k]} - who touched it? "
-                           + (f"#{sug['number']} (yellow): Enter accepts; " if sug else "")
-                           + ("click a player, or " if players else "") + "number + Enter; any other key: skip")
+                    msg = ask_who(f, Review.CONTACT_TYPES[k])
             else:
                 msg, msg_t = "no touch marked (type keys: 1 serve 2 pass 3 set 4 hit 5 block 6 dig 0 other 9 rally over)", time.time()
             continue
@@ -1355,12 +1381,13 @@ def review(video: str, test: bool = False):
         if k == "p":
             g = R.next_guess(f); playing = False
             if g is None:
-                msg, msg_t = "no guessed serves / rally overs left (or no rallies.json: run the 3D)", time.time()
+                msg, msg_t = "no guesses left (or no rallies.json / touches.json: run the 3D)", time.time()
             else:
                 f = g; seg_i = R.segment_of(f)
-                kind = "serve" if R.guesses[g] == "serve" else "rally over"
+                kind = GUESS_NAME.get(R.guesses[g], R.guesses[g])
+                key = {v: k for k, v in Review.CONTACT_TYPES.items()}.get(R.guesses[g], "")
                 msg, msg_t = (f"guess: {kind} at {g} ({len(R.open_guesses())} left). P accepts as is; "
-                              f"or step a / d and mark m {'1' if kind == 'serve' else '9'}; X if neither"), time.time() + 3
+                              f"or step a / d and mark m {key} (other type: m + its key); X if wrong"), time.time() + 3
             continue
         if k == "P":
             kind = R.accept_guess(f); playing = False
@@ -1368,7 +1395,8 @@ def review(video: str, test: bool = False):
                 msg, msg_t = "P: no open guess at this frame (p jumps to one)", time.time()
             else:
                 save()
-                msg, msg_t = f"{'serve' if kind == 'serve' else 'rally over'} marked at {f} (u undoes)", time.time()
+                msg, msg_t = (ask_who(f, kind) if kind != "dead"
+                              else f"rally over marked at {f} (u undoes)"), time.time()
             continue
         if k == "X":
             kind = R.reject_guess(f); playing = False

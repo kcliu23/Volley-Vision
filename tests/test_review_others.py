@@ -102,3 +102,23 @@ def test_unaccepted_lists_segments_enter_never_took():
     assert R.unaccepted() == [(0, 59)]
     R.accept(0, 59)
     assert R.unaccepted() == []
+
+
+def test_touch_guesses_come_typed_and_close_when_marked_or_rejected():
+    """The 3D's touches in a rally become typed guesses (p / P / X); a touch you mark nearby closes one."""
+    R = empty_review()
+    T = lambda f, x, z: {"frame": f, "xyz": [x, 0.0, z], "side": 1 if x > 0 else -1, "time_s": f / 60}
+    R.load_guesses([{"f0": 0, "f1": 95, "serve_side": 1}],
+                   [T(0, 10.0, 2.4), T(30, -5.0, 1.2), T(50, -1.0, 1.8), T(70, -0.5, 2.7)])
+    assert {g: R.guesses[g] for g in (30, 50, 70)} == {30: "pass", 50: "set", 70: "hit"}
+    assert R.accept_guess(30) == "pass" and R.contacts[30] == "pass"
+    R.set_contact(52, "set")                                  # marked 2 frames off: the guess at 50 is done
+    assert R.reject_guess(70) == "hit"                        # X: no touch there
+    assert [g for g in R.open_guesses() if g not in (0, 95)] == []
+
+
+def test_accepting_a_touch_guess_is_undone_by_u():
+    R = empty_review()
+    T = lambda f, x, z: {"frame": f, "xyz": [x, 0.0, z], "side": 1 if x > 0 else -1, "time_s": f / 60}
+    R.load_guesses([{"f0": 0, "f1": 95, "serve_side": 1}], [T(0, 10.0, 2.4), T(30, -5.0, 1.2)])
+    assert R.accept_guess(30) == "pass" and R.undo() and 30 not in R.contacts and 30 in R.open_guesses()

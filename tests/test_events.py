@@ -84,3 +84,9 @@ def test_serve_is_hit_on_the_serving_teams_end():
 def test_one_contact_found_twice_is_not_two_touches():
     ts = [T(0, 2.5, 1.7), T(75, -5.4, 1.9), T(181, -3.2, 1.7), T(190, -3.0, 1.7), T(286, -3.4, 2.1)]
     assert types_dp(ts, serve_side=1) == ["serve", "reception", "set", "other", "attack"]
+
+
+def test_clip_that_starts_mid_rally_has_no_serve():
+    """test22: the video starts on a set; nothing is the serve, the 1st touch after the crossing is a dig."""
+    ts = [T(0, -1.0, 2.0), T(30, -0.5, 2.7), T(90, 5.0, 1.0), T(130, 1.0, 1.8)]
+    assert types_dp(ts) == ["set", "attack", "dig", "set"]
