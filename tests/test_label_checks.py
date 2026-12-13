@@ -164,3 +164,8 @@ def test_who_outside_1_to_12_is_flagged():
     from core.common.label_checks import all_flags
     f = all_flags({"labels": {}, "contacts": {"286": "hit"}, "touched_by": {"286": 32, "253": 11}})
     assert list(f) == [286] and f[286].startswith("who:")
+
+
+def test_flight_check_skips_flights_too_short_to_fit():
+    from core.common.label_checks import flight_flags
+    assert flight_flags([{"f0": 232, "f1": 233, "median_px": 19.0, "speed_start_mps": 0.0}]) == {}
