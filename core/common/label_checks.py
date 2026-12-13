@@ -44,6 +44,7 @@ TURN_MIN_PX = 4.0       # px/frame: slower (a high ball near its top, far court)
 TURN_FREE = 8           # frames: no touch / rally mark this close
 TURN_HIDDEN_MAX = 30    # frames: a hidden stretch longer than this isn't judged
 FLIGHT_FIT_PX = 10.0    # [guess] 3D flight this far off its points (median): not one arc (good ones: 1-7 px)
+FLIGHT_MIN_F = 4        # frames: a shorter flight (hit at 231, block at 234: test) has no arc to fit
 FLIGHT_SPEED = 30.0     # [guess] m/s (108 km/h) at its start: faster than any rec spike (test19 spike: 23.5)
 
 
@@ -216,7 +217,7 @@ def flight_flags(flights: list) -> dict[int, str]:
     out = {}
     for fl in flights:
         px, v = fl.get("median_px") or 0.0, fl.get("speed_start_mps") or 0.0
-        if px > FLIGHT_FIT_PX or v > FLIGHT_SPEED:
+        if int(fl["f1"]) - int(fl["f0"]) >= FLIGHT_MIN_F and (px > FLIGHT_FIT_PX or v > FLIGHT_SPEED):
             out[int(fl["f0"])] = (f"flight: {fl['f0']}-{fl['f1']} impossible ({px:.0f} px, {v:.0f} m/s). Missed touch "
                                   f"or floor: m / box off the ball: click")
     return out
