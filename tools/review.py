@@ -1352,8 +1352,7 @@ def review(video: str, test: bool = False):
                 msg, msg_t = f"touch at frame {g}: {R.contacts.get(g)} by #{sug['number']}", time.time()
                 continue
             msg, msg_t = f"touch at frame {g}: {R.contacts.get(g)} (who: not given)", time.time()
-            if key in (13, 10):
-                continue
+            continue                                            # the key only skips: an x / n / h here used to relabel the ball
         if state["contact"]:                                    # waiting for the touch type after "m"
             state["contact"] = False
             if k in Review.CONTACT_TYPES:
