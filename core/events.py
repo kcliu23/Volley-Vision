@@ -89,6 +89,7 @@ INVENTED_COST = 3.0      # [guess] nats: a touch the 3D made up (2.2 per 10 real
 SIDE_COST_FAR = 2.5      # [guess] nats: the 3D's side overruled, away from the net ...
 SIDE_COST_NET = 0.5      # ... and within NET_UNSURE_M of it (one camera: depth is weak there)
 NET_UNSURE_M = 1.5
+MID_LATER_COST = 1.0     # [guess] nats: a clip that starts mid-rally opens on its team's 2nd/3rd touch
 DUP_S = 0.2              # [guess] a touch this soon after one on the same side, away from the net, is
 DUP_COST = 0.5           # usually the same contact found twice: calling it made up is cheap
 
@@ -120,7 +121,12 @@ def types_dp(touches: list[dict], net_h: float = NET_H_MEN_M, z_model: dict | No
     sv = next((i for i, t in enumerate(touches[:SERVE_LOOK]) if t.get("xyz") is not None
                and abs(t["xyz"][0]) >= SERVE_HIT_X_M and t["xyz"][2] >= SERVE_START_Z_M
                and (serve_side not in (-1, 1) or (t["xyz"][0] > 0) == (serve_side > 0))), None)   # not the other end
-    if sv is None and serve_side in (-1, 1) and touches[0].get("side") == -serve_side:
+    mid = sv is None and serve_side not in (-1, 1)  # no serve seen or known: the clip starts mid-rally
+    if mid:
+        s0 = touches[0].get("side")
+        s0 = s0 if s0 in (-1, 1) else (1 if (touches[0].get("xyz") or [1])[0] > 0 else -1)
+        sv = -1                                     # the first touch is a dig (1st), set (2nd) or attack (3rd)
+    elif sv is None and serve_side in (-1, 1) and touches[0].get("side") == -serve_side:
         sv, st = -1, serve_side                     # the serve is not among the touches
     else:
         sv = sv or 0
@@ -128,7 +134,8 @@ def types_dp(touches: list[dict], net_h: float = NET_H_MEN_M, z_model: dict | No
         if st not in (-1, 1):
             st = 1 if (touches[sv].get("xyz") or [1])[0] > 0 else -1
     # state: (kind of the last real touch, its team) -> (cost, path)
-    best = {("S", st): (0.0, [])}
+    best = ({("P3", -s0): (0.0, []), ("P1", s0): (MID_LATER_COST, []), ("P2", s0): (MID_LATER_COST, [])}
+            if mid else {("S", st): (0.0, [])})
     nxt_of = {"S": [("P1", -1, 0.0)], "P1": [("P2", 1, 0.0), ("P1", -1, OVER_COST)],
               "P2": [("P3", 1, 0.0), ("P1", -1, OVER_COST)], "P3": [("P1", -1, 0.0), ("B", -1, 0.0)],
               "B": [("P1", 1, 0.0), ("P1", -1, 0.0)]}
@@ -156,7 +163,7 @@ def types_dp(touches: list[dict], net_h: float = NET_H_MEN_M, z_model: dict | No
         best = new
     _, path = min(best.values(), key=lambda v: v[0])
     out = [] if sv < 0 else ["other"] * sv + ["serve"]
-    prev = "S"
+    prev = "P3" if mid else "S"                     # mid-rally: a 1st touch is a dig, not a reception
     for lab, _team in path:
         if lab == "O":
             out.append("other")
