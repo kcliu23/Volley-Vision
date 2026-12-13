@@ -6,7 +6,7 @@
     python -m tools.annotate videos/test20.mov --video                  # step 5 also makes tracked.mp4
     python -m tools.annotate videos/test20.mov --label-videos           # ... and the videos from your labels
 
-Steps by name (for --skip): court, guesses, people, players, review, 3d.
+Steps by name (for --skip): court, guesses, people, players, auto, review, 3d.
 
 Each step says what's there and asks: Enter = do it, s = skip it, q = stop here (everything you
 did is saved; run it again to carry on). A step that is already done says so and suggests
@@ -18,6 +18,8 @@ skipping.
                                             runs again if the saved run is older than the zoom
                                             (makes the ball proposals first if there are none)
     3  players      tools.label_players     numbers (1-6 near, 7-12 far; a to take the guesses)
+    3b auto         main                    the automatic 3D: its touches + rallies are review's
+                                            guesses (p / P); ~34 s on a short clip, ~1 h on a game
     4  ball, touch  tools.review            the ball in every frame + touch marks (m, type, and
                                             who touched it: the numbers from step 3); b jumps to
                                             frames to re-check
@@ -39,7 +41,7 @@ from pathlib import Path
 
 from core.common import paths
 
-STEPS = ("court", "guesses", "people", "players", "review", "3d")
+STEPS = ("court", "guesses", "people", "players", "auto", "review", "3d")
 SKIP: set[str] = set()
 
 
@@ -149,6 +151,15 @@ def main():
         return
     if r == "go":
         _run(["tools.label_players", a.video, "--output", a.output])
+
+    d = paths.clip_dir(stem, a.output)
+    done = (d / "touches.json").exists() and (d / "rallies.json").exists()
+    r = _ask("3b touch guesses (main, the automatic 3D): "
+             + ("made" if done else "none yet (review's p / P use them)"), done, "auto")
+    if r == "q":
+        return
+    if r == "go":
+        _run(["main", a.video, "--output", a.output])
 
     done, what = _review_state(stem)
     r = _ask(f"4 ball + touches: {what}", False, "review")       # always worth a look: b shows what to re-check
