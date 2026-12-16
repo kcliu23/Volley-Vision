@@ -111,6 +111,7 @@ game-level numbers are a first reading, not a proof.
 | Ball found within one ball-width | about 95% of frames | 10 held-out clips, every frame checked |
 | Touches found | 96% | same 10 clips |
 | Rallies found | 33 of 34, 3 false rallies (old rule chain: 32 of 34, 5) | one game split in halves; the model never saw the half it was scored on |
+| Rallies found, broader | 47 of 48, 9 false | 15 labeled clips, leave-one-out: each one scored by trees trained on all the others |
 | Dead time cut | 97% | same |
 | Who won the point | 28 of 33 | against the real 23:11 final score |
 | Serving team, points won on serve | within a point or two per team | against the hand-checked serves |
@@ -120,6 +121,18 @@ game-level numbers are a first reading, not a proof.
 
 Accuracy is best on raw recordings filmed from behind the baseline with the camera raised.
 Screen recordings and very low cameras make the 3D less certain near the net.
+
+**Rally finder, stress-tested (Dec 2026):** checked against a held-out leave-one-out set, and
+against a harder test where the 2D ball track is randomly blanked for 2-second stretches 20% of
+the time (simulating real tracking loss). Losing the 2D ball that way costs about 9 points of
+in-play recall; training with the ball hidden recovers most of it back but roughly doubles false
+rallies. Extra signals were tried and dropped — video/action features, court floor motion, extra
+pose features, a post-hoc rule to hold rallies open through a touch or a high ball (looked
+promising on one clip, broke on two others once checked against their actual labels), a stricter
+rule requiring 1-2 detected touches per rally (kills false rallies but drops real ones, because the
+touch detector itself misses touches sometimes — not a rule problem, an input problem), an audio
+whistle-before-serve detector (worked on 88% of serves, dropped since not every game has a
+whistle). None beat the current model. Full detail: `notes/NIGHT_2026-12-10.md`.
 
 ## Project layout
 
