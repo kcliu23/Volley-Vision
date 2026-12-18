@@ -21,6 +21,13 @@ OUT_SIGMA = 6.0        # [guess] points this many sigma off are left out of the 
 
 # --- touches: the global choice (core.scene3d.rally3d) -----------------------------------------------------
 TOUCH_COST = 12.0      # [synthetic] score of one touch; THE main number
+TCN_P0 = 0.3           # [val] the touch detector (core.touch.tcn) at this score leaves a touch at TOUCH_COST
+TCN_GATE = 0.3         # [val] after the fit, a touch the detector scores below this (+-3 frames) is merged
+                       #   back into its flights, if the merged flight still fits the picture
+TCN_LAMBDA = 0.0       # [real] nats of touch cost per nat of its log-odds inside the fit's choice. 3.0
+                       #   was tried (Dec 17, holdouts 2-10 + val): no gain, and much slower; off
+TCN_COST_MIN = 0.25    # [guess] x TOUCH_COST: the detector never makes a touch nearly free ...
+TCN_COST_MAX = 2.0     # [guess] ... nor more than this many times dearer
 DV_SOFT = 3.0          # [real] m/s: a touch must change the ball's velocity; one that barely does
                        #        costs up to 2x TOUCH_COST more (over-splitting on test74)
 LINK_SIGMA_M = 0.30    # [guess] how well two fast-fitted pieces must meet at a touch

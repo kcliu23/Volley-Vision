@@ -305,8 +305,14 @@ def main():
         named = _named_player(poses, plabels, cam, fps)
         print(f"[ball3d] {stem}: your 'who touched it' on {len(who)} touches: each one is put at that player")
     TL.lap("players and poses")
+    touch_p = None
+    if fixed is None:                                  # the touch detector steers the fit's touch choice
+        from core.touch.tcn import scores_for
+        touch_p = scores_for(track, n, log=lambda m: print(f"[ball3d] {stem}: {m}"),
+                             cache=paths.clip_dir(stem, a.output) / "touch_tcn.npy")
     pieces = solve_clip(uv, w, size, edge, box, fps, cam, C["contacts"], players=players, T=T, net_h=net_h,
                         poses=poses, ball_px=bpx, player_labels=plabels, fixed_touches=fixed, keep=keep, who=who, named=named, serves=serves,
+                        touch_p=touch_p,
                         log=lambda m: print(f"[ball3d] {stem}: " + m))
 
     flights_out, frames_out = [], {}

@@ -24,6 +24,8 @@ first version), this module picks the touch moments and the flights TOGETHER:
                 solved continuously (core.scene3d.ball3d.fit_rally)
 6. re-check     a flight that still fits badly gets a candidate at every frame and the rally is
                 solved again; if it still fits badly it's flagged, not trusted
+7. clean-up     touches out of reach, touches the touch detector doesn't see (core.touch.tcn),
+                a 4th touch on one side and touches the serve rules forbid are merged back
 
 Set numbers (TOUCH_COST first) live in core.scene3d.params3d, each marked with how it was set.
 """
@@ -54,6 +56,11 @@ from core.scene3d.params3d import (  # noqa: F401
     SIGMA_PX,
     SIZE_REL,
     SPIN_MODE,
+    TCN_COST_MAX,
+    TCN_COST_MIN,
+    TCN_GATE,
+    TCN_LAMBDA,
+    TCN_P0,
     TOUCH_COST,
     TURN_DEG,
     TURN_MIN_WEIGHT,
@@ -118,6 +125,7 @@ class Obs:
                                          # None where there is no player data (core.people.players.reach)
     sides: list = field(default_factory=list)   # [(frame, rules.Choice)]: the rally rules' sides
     serves: object = None                # your serve marks (frames): this rally starts with a serve
+    touch_p: object = None               # the touch detector's score per video frame (core.touch.tcn), or None
 
     def segment(self, i: int, j: int) -> Segment:
         f0, f1 = self.frames[i], self.frames[j - 1]
@@ -207,6 +215,21 @@ def dv_penalty(va, vb) -> float:
     return 2 * TOUCH_COST * math.exp(-(float(np.linalg.norm(np.asarray(va) - np.asarray(vb))) / DV_SOFT) ** 2)
 
 
+def touch_cost(o: Obs, b: int) -> float:
+    """The cost of a touch at boundary b (between obs[b-1] and obs[b]): TOUCH_COST, moved by the
+    touch detector where there is one (core.touch.tcn): cheaper where it sees a touch, dearer where
+    it sees none. Its best score within 2 frames of the boundary counts."""
+    p = o.touch_p
+    if p is None or TCN_LAMBDA <= 0 or b <= 0 or b >= len(o.frames):
+        return TOUCH_COST
+    f = int(round(0.5 * (o.frames[b - 1] + o.frames[b])))
+    q = float(np.max(p[max(0, f - 2):min(len(p), f + 3)])) if f - 2 < len(p) else TCN_P0
+    q = min(max(q, 1e-3), 1 - 1e-3)
+    lo = lambda v: math.log(v / (1 - v))
+    c = TOUCH_COST + TCN_LAMBDA * (lo(TCN_P0) - lo(q))
+    return min(max(c, TCN_COST_MIN * TOUCH_COST), TCN_COST_MAX * TOUCH_COST)
+
+
 def _vel_fast(piece, t):
     (cost, p0, v0, t0) = piece
     return v0 + G * (t - t0)
@@ -288,6 +311,7 @@ def choose(o: Obs, cam, cands: list[int]) -> list[int]:
             r = _fast_fit(o, i, j, C)
             if r is not None:
                 pieces[(i, j)] = (r[0], r[1], r[2], o.t[i])
+    tcost = {i: touch_cost(o, i) for i in cands}
     # best[(i, j)] = lowest score covering obs[0:j] with last piece (i, j)
     best, back = {}, {}
     by_end = {}
@@ -304,7 +328,7 @@ def choose(o: Obs, cam, cands: list[int]) -> list[int]:
             for h in by_end.get(i, []):
                 if (h, i) not in best:
                     continue
-                s = best[(h, i)] + P[0] + TOUCH_COST + _transition(pieces[(h, i)], P, tc, o)
+                s = best[(h, i)] + P[0] + tcost[i] + _transition(pieces[(h, i)], P, tc, o)
                 if cand is None or s < cand[0]:
                     cand = (s, h)
             if cand is not None:
@@ -363,7 +387,7 @@ def refine(o: Obs, cam, bounds: list[int], cands: list[int], rounds: int = 3) ->
         tc = 0.5 * (o.t[b - 1] + o.t[b])
         va = (fa.at(0, tc + 1e-3)[0] - fa.at(0, tc)[0]) / 1e-3
         vb = (fb.at(0, tc + 1e-3)[0] - fb.at(0, tc)[0]) / 1e-3
-        return TOUCH_COST + dv_penalty(va, vb) + player_penalty(o, tc, 0.5 * (fa.at(0, tc)[0] + fb.at(0, tc)[0]))
+        return touch_cost(o, b) + dv_penalty(va, vb) + player_penalty(o, tc, 0.5 * (fa.at(0, tc)[0] + fb.at(0, tc)[0]))
 
     B = list(bounds)
     for _ in range(rounds):
@@ -380,10 +404,10 @@ def refine(o: Obs, cam, bounds: list[int], cands: list[int], rounds: int = 3) ->
             inner = [c for c in cands if a + MIN_PTS <= c <= b - MIN_PTS]
             best = None
             for c in inner:
-                # Every score is >= 0 and a touch costs at least TOUCH_COST, so the gain is at most
-                # S(a, b) - S(a, c) - TOUCH_COST: when that can't beat the best so far, the second
+                # Every score is >= 0 and a touch costs at least touch_cost(c), so the gain is at most
+                # S(a, b) - S(a, c) - touch_cost(c): when that can't beat the best so far, the second
                 # half needn't be fitted. Same answer, far fewer fits.
-                bound = S(a, b) - S(a, c) - TOUCH_COST
+                bound = S(a, b) - S(a, c) - touch_cost(o, c)
                 if not bound > (best[0] if best else 0.0):
                     continue
                 gain = S(a, b) - (S(a, c) + S(c, b) + T(a, c, b))
@@ -844,6 +868,37 @@ def _solve_once(o: Obs, cam, hints, log):
             ok = ~o.edge[bounds[k]:bounds[k + 1]]
             if float(np.median(e[ok] if ok.sum() >= 3 else e)) > max(8.0, 3 * o.sigma):
                 bad.append(k)
+    # touches the touch detector doesn't see (core.touch.tcn): a flight split in two to fit the
+    # picture a little better. Merge the least likely one back, if the merged flight still fits the
+    # picture (not a bad flight); then the next. Bounces, your named touches and serves stay.
+    tried = set()
+    for _ in range(0 if o.fixed is not None or o.touch_p is None else len(bounds)):
+        p = np.asarray(o.touch_p)
+        weak = []
+        for j, L in enumerate(links):
+            b = bounds[j + 1]
+            f = int(round(0.5 * (o.frames[b - 1] + o.frames[b])))
+            if L.kind != "touch" or b in tried or any(abs(f - g) <= 6 for g in list(o.who or {}) + list(o.serves or [])):
+                continue
+            q = float(p[max(0, f - 3):f + 4].max()) if f - 3 < len(p) else 1.0
+            if q < TCN_GATE:
+                weak.append((q, j))
+        if not weak:
+            break
+        q, j = min(weak)
+        nb = bounds[:j + 1] + bounds[j + 2:]
+        nsegs = [o.segment(a, b) for a, b in zip(nb[:-1], nb[1:])]
+        nlinks = _links(o, nb, bounces)
+        nanch = _anchors_fit(o, cam, nsegs, nlinks, nb, bounces)
+        nfit = fit_rally(nsegs, nlinks, cam, net_h=o.net_h, anchors=nanch, spin=spin_flags(len(nsegs)))
+        e = np.hypot(*(cam.project(nfit.at(j, nsegs[j].t)) - nsegs[j].uv).T)
+        ok = ~o.edge[nb[j]:nb[j + 1]]
+        if float(np.median(e[ok] if ok.sum() >= 3 else e)) > max(8.0, 3 * o.sigma):
+            tried.add(bounds[j + 1])                     # the picture needs that touch: it stays
+            continue
+        log(f"touch at {o.frames[bounds[j + 1]]}: the touch detector sees none ({q:.2f}): flights joined")
+        bounds, segs, links, anchors, fit = nb, nsegs, nlinks, nanch, nfit
+        bad = _bad_flights(o, cam, segs, bounds, fit)
     # volleyball's 3-touch rule (FIVB 9.1): a team touching the ball 4+ times in a row means one of
     # those "touches" isn't one (a flight split in two). Merge back the one the picture needs least;
     # if every merge costs a lot, a side is wrong instead, and nothing is merged.
@@ -892,7 +947,7 @@ def _solve_once(o: Obs, cam, hints, log):
 
 def solve_clip(uv, w, size, edge, box, fps, cam, contacts, log=print, rally_gap_s: float = 1.5,
                players=None, T=None, net_h=None, poses=None, ball_px: float = 25.0, player_labels=None,
-               fixed_touches=None, keep=None, who=None, named=None, serves=None):
+               fixed_touches=None, keep=None, who=None, named=None, serves=None, touch_p=None):
     """A whole clip: split into rallies (stretches with no ball for > rally_gap_s), solve() each
     with the tracker's contacts as hints. T: true frame times (core.common.frametime); players: from
     core.people.players.build; poses: output/<clip>/pose.json frames (tools.pose), to anchor touches to
@@ -925,6 +980,7 @@ def solve_clip(uv, w, size, edge, box, fps, cam, contacts, log=print, rally_gap_
         fr, tf = fr[unique_time], tf[unique_time]
         o = Obs(tf, uv[fr], size[fr], w[fr], fr, edge[fr], out_f, box, fps, T=T, net_h=net_h, near=near)
         o.cam = cam
+        o.touch_p = touch_p
         if fixed_touches is not None:
             o.fixed = [f for f in fixed_touches if fr[0] < f < fr[-1]]
         if serves:
@@ -938,6 +994,9 @@ def solve_clip(uv, w, size, edge, box, fps, cam, contacts, log=print, rally_gap_
                                                                 labels=player_labels)
         hints = [c["frame"] for c in contacts if fr[0] <= c["frame"] <= fr[-1]]
         hints += [g for g in (o.who or {}) if fr[0] < g < fr[-1]]      # a touch you named is a touch
+        if touch_p is not None and TCN_LAMBDA > 0:     # the touch detector's touches are candidates too
+            from core.touch.tcn import peaks
+            hints += [g for g in peaks(np.asarray(touch_p), TCN_P0) if fr[0] < g < fr[-1]]
         res, info = solve(o, cam, hints, log=log)
         nt = len(res) - 1
         log(f"rally {fr[0]}-{fr[-1]}: {nt} touch{'es' if nt != 1 else ''} {'from your marks' if fixed_touches is not None else 'chosen by the fit'}"
