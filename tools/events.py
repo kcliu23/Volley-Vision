@@ -23,7 +23,9 @@ def run(stem: str, output: str, sfx: str = "") -> tuple[dict, dict] | None:
         print(f"[events] {stem}: no {tp.name} / {rp.name} (run the 3D first: python -m main)")
         return None
     T = json.load(open(tp))
-    ev = build(T["touches"], json.load(open(rp))["rallies"], stem)
+    bp = d / f"ball3d{sfx}.json"
+    ball3d = json.load(open(bp)) if bp.exists() else None    # speed / height / landing-angle fields
+    ev = build(T["touches"], json.load(open(rp))["rallies"], stem, ball3d=ball3d)
     st = team_stats(ev)
     json.dump(ev, open(d / f"events{sfx}.json", "w"), indent=1)
     json.dump(st, open(d / f"stats{sfx}.json", "w"), indent=1)
@@ -48,9 +50,10 @@ def main():
         print(f"[events] {stem}: {len(ev['rallies'])} rallies, {len(ev['events'])} touches: "
               + ", ".join(f"{k} {n}" for k, n in c.most_common()))
         for team, s in st["teams"].items():
-            q = s["reception_quality"]
+            q, a = s["reception_quality"], s["attack"]
             print(f"[events] {stem}: {team:4s} serves {s['serves']}  receptions {s['receptions']} "
-                  f"(A {q['A']} B {q['B']} C {q['C']} err {q['error']})  sets {s['sets']}  attacks {s['attacks']}"
+                  f"(A {q['A']} B {q['B']} C {q['C']} err {q['error']})  sets {s['sets']['n']}"
+                  f"  attacks {a['attempts']} (kill {a['kills']} err {a['errors']} eff {a['efficiency']})"
                   f"  blocks {s['blocks']}  digs {s['digs']}")
         print(f"[events] {stem}: timing (median s) {st['timing_s']}  side-out {st['side_out']}")
         for line in report(st):
@@ -76,10 +79,16 @@ def report(st: dict) -> list[str]:
         out.append(f"    net:  4 {cell(z[4])}   3 {cell(z[3])}   2 {cell(z[2])}")
         out.append(f"          5 {cell(z[5])}   6 {cell(z[6])}   1 {cell(z[1])}")
     for k, p in sorted(st.get("players", {}).items(), key=lambda kv: (str(kv[1]["team"]), kv[0].zfill(3))):
-        g = p["reception"]
-        other = ", ".join(f"{t} {n}" for t, n in sorted(p["touches"].items()) if t != "reception")
-        out.append(f"#{k:>2s} {str(p['team']):4s} receptions {g['n']:2d} (A {g['A']} B {g['B']} C {g['C']} err {g['error']})"
-                   f" positive {pct(g)}   other touches: {other or '-'}")
+        g, a, s = p["reception"], p["attack"], p["sets"]
+        other = ", ".join(f"{t} {n}" for t, n in sorted(p["touches"].items()) if t not in ("reception", "attack", "set"))
+        line = (f"#{k:>2s} {str(p['team']):4s} receptions {g['n']:2d} (A {g['A']} B {g['B']} C {g['C']} err {g['error']})"
+                f" positive {pct(g)}")
+        if a["attempts"]:
+            speed = f" avg {a['avg_speed_mps']} max {a['max_speed_mps']} m/s" if a["avg_speed_mps"] else ""
+            line += f"   attacks {a['attempts']} (kill {a['kills']} err {a['errors']} eff {a['efficiency']}){speed}"
+        if s["n"]:
+            line += f"   sets {s['n']} (to pin avg {s['avg_pin_distance_m']} m, height avg {s['avg_height_m']} m, on target {s['on_target']})"
+        out.append(line + (f"   other touches: {other}" if other else ""))
     return out
 
 

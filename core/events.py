@@ -10,11 +10,15 @@ team's count again (core.rules.sequence counts the same way).
 """
 from __future__ import annotations
 
+import math
+
 from core.rules.fivb import BLOCK_BELOW_TAPE_M, BLOCK_NEAR_M, NET_H_MEN_M, SERVE_HIT_X_M, SERVE_LOOK, SERVE_START_Z_M
 
 TEAM = {-1: "near", 1: "far"}
 ATTACK_LINE_M = 3.0
 LANE_M = 1.5              # the middle lane is |y| <= 1.5 m (three 3 m lanes across 9 m)
+PIN_Y_M = 4.5             # the sidelines (antennas stand on them): how "near the pin" a set is
+TOUCH_FLIGHT_TOL = 3      # frames either side: match a touch to the flight that starts right after it
 
 
 def zone(xy, side: int) -> int | None:
@@ -31,23 +35,68 @@ def zone(xy, side: int) -> int | None:
             ("r", False): 1, ("m", False): 6, ("l", False): 5}[(lane, front)]
 
 
+def _flight_after(frame: int, flights: list[dict] | None) -> dict | None:
+    """The flight that starts right after this touch (within TOUCH_FLIGHT_TOL frames): the ball's
+    outgoing speed and (for a set) apex belong to this flight, not the touch's own frame."""
+    if not flights:
+        return None
+    cand = [f for f in flights if f["f0"] >= frame - TOUCH_FLIGHT_TOL]
+    return min(cand, key=lambda f: f["f0"]) if cand else None
+
+
 def build(touches: list[dict], rallies: list[dict], clip: str, fps: float | None = None,
-          net_h: float = NET_H_MEN_M, z_model: dict | None = None) -> dict:
-    """touches: touches.json["touches"]; rallies: rallies.json["rallies"]."""
+          net_h: float = NET_H_MEN_M, z_model: dict | None = None, ball3d: dict | None = None) -> dict:
+    """touches: touches.json["touches"]; rallies: rallies.json["rallies"]. ball3d (optional):
+    ball3d.json, for speed/height/angle fields that ride on the 3D fit's own flights:
+      speed_mps       the outgoing ball speed right after this touch (any type): flight's speed_start_mps
+      set_height_m    (set only) that flight's apex: how high the set actually went
+      pin_distance_m  (set only) how far inside the sideline the set landed sideways, PIN_Y_M - |y|
+                       at the touch itself (a set barely drifts sideways before being hit again,
+                       so the touch position is a fair stand-in for "where the set ends up")
+      attack_land     (attack only, rally end == "in") {xy, angle_deg, zone}: where it landed and
+                       the angle off the net-perpendicular (0 = straight down the line)
+      attack_result   (attack only) "kill" / "error" / "in_play": whether this was the rally's last
+                       touch, and who won if so — not FIVB's exact kill/error rulebook (e.g. a
+                       blocked attack and a hitting error both read as "error" here), a first cut
+    All four are None when ball3d isn't given, or when the fit doesn't cover this touch's moment."""
+    flights = (ball3d or {}).get("flights")
     R, E = [], []
     for ri, r in enumerate(rallies, 1):
         ts = [t for t in touches if r["f0"] - 3 <= t["frame"] <= r["f1"]]
         R.append({"id": ri, "f0": r["f0"], "f1": r["f1"], "serve_team": TEAM.get(r.get("serve_side")),
                   "winner": TEAM.get(r.get("winner")), "end": r.get("end"),
                   "score": [r.get("near"), r.get("far")]})
-        for seq, (t, kind) in enumerate(zip(ts, types_dp(ts, net_h, z_model, r.get("serve_side"))), 1):
+        kinds = types_dp(ts, net_h, z_model, r.get("serve_side"))
+        # the rally window often picks up a trailing "other" touch past the real last play (the 3D
+        # fit inventing a touch near a bad floor landing, same issue as night/2026-12-18's test31
+        # fix) — so "the attack was the rally's last touch" means last of the REAL (non-"other")
+        # touches, not literally the last of `ts`
+        last_real = max((i for i, k in enumerate(kinds) if k != "other"), default=-1)
+        for seq, (t, kind) in enumerate(zip(ts, kinds), 1):
             who = t.get("toucher") or {}
-            feet = who.get("feet")
+            feet, xyz, side = who.get("feet"), t.get("xyz"), t.get("side")
+            team = TEAM.get(side)
+            fl = _flight_after(t["frame"], flights)
+            speed = fl.get("speed_start_mps") if fl else None
+            set_height = pin_dist = attack_land = attack_result = None
+            if kind == "set":
+                set_height = fl.get("apex_m") if fl else None
+                pin_dist = round(PIN_Y_M - abs(xyz[1]), 2) if xyz is not None else None
+            elif kind == "attack":
+                attack_result = "kill" if (seq - 1 == last_real and team == R[-1]["winner"]) else (
+                    "error" if (seq - 1 == last_real and team != R[-1]["winner"]) else "in_play")
+                land = r.get("land") if r.get("end") == "in" else None
+                if land is not None and xyz is not None and side in (-1, 1):
+                    dx, dy = land[0] - xyz[0], land[1] - xyz[1]
+                    attack_land = {"xy": land, "zone": zone(land, -side),
+                                   "angle_deg": round(math.degrees(math.atan2(abs(dy), abs(dx))), 1) if dx or dy else None}
             E.append({"rally": ri, "seq": seq, "frame": t["frame"],
                       "t": t.get("time_s", round(t["frame"] / fps, 3) if fps else None),
-                      "team": TEAM.get(t.get("side")), "player": who.get("number"), "type": kind,
-                      "player_xy": feet, "zone": zone(feet, t.get("side")),
-                      "ball_xyz": t.get("xyz"), "quality": None, "conf": None})
+                      "team": team, "player": who.get("number"), "type": kind,
+                      "player_xy": feet, "zone": zone(feet, side),
+                      "ball_xyz": xyz, "quality": None, "conf": None, "speed_mps": speed,
+                      "set_height_m": set_height, "pin_distance_m": pin_dist,
+                      "attack_result": attack_result, "attack_land": attack_land})
     _grade_receptions(E)
     return {"schema": 1, "clip": clip, "rallies": R, "events": E}
 
@@ -79,7 +128,6 @@ def _grade_receptions(E: list[dict]):
 
 
 # --- types as the cheapest legal sequence (order = hard rules, height and side = evidence) -------
-import math  # noqa: E402
 
 TYPE_Z = {"P1": (1.3, 0.45), "P2": (1.75, 0.3), "P3": (2.65, 0.4)}   # ball height at the touch (m):
                          # mean, sd per 1st / 2nd / 3rd touch [fit on holdouts 1-10, Nov 19; check

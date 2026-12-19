@@ -46,7 +46,7 @@ def test_stats_and_reception_grade():
     rec = [e for e in ev["events"] if e["type"] == "reception"][0]
     assert rec["quality"] == "A"                 # the set taken in zone 2, 1 m off the net
     st = team_stats(ev)
-    assert st["teams"]["near"]["attacks"] == 1 and st["teams"]["far"]["serves"] == 1
+    assert st["teams"]["near"]["attack"]["attempts"] == 1 and st["teams"]["far"]["serves"] == 1
     assert st["side_out"] == 1.0                 # the receiving team won it
     assert st["teams"]["far"]["served_rallies"] == 1 and st["teams"]["far"]["serve_won"] == 0.0
     assert st["teams"]["near"]["served_rallies"] == 0 and st["teams"]["near"]["serve_won"] is None

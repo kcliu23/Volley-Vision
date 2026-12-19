@@ -3,11 +3,17 @@ Per team, per FIVB zone 1-6 (where the receiver stood), and per player (touches 
 tools.ball3d_run --player-ids).
 
     serve       attempts (serves the 3D saw); served_rallies and serve_won (% of the rallies the
-                team served that it won). Aces / errors: not yet (they need every reception seen)
+                team served that it won). Aces / errors: not yet (they need every reception seen).
+                avg / max speed_mps, when ball3d was given to core.events.build
     reception   attempts, A / B / C / error, positive % (A + B); also per zone and per player.
                 A team's serve targets are the other team's reception zones (how well they
                 received where we served); aces the 3D missed aren't in them
-    attack      attempts (kills / errors / blocked: need the rally's end, later)
+    attack      attempts, kills, errors, in_play, efficiency = (kills - errors) / attempts (a
+                first cut, core.events.build's attack_result — not FIVB's exact kill/error split);
+                avg / max speed_mps
+    set         avg pin_distance_m (how far inside the sideline, PIN_Y_M - |y|) and set_height_m
+                (apex), and on_target % (within SET_PIN_GOOD_M of the pin and in the height band):
+                both [guess] thresholds, check against a hand-graded game before trusting "on_target"
     timing      serve -> reception, reception -> set, set -> attack (s, medians); rally length
     side-out    the receiving team wins the rally / rallies with a known winner
 """
@@ -15,15 +21,44 @@ from __future__ import annotations
 
 from statistics import median
 
+SET_PIN_GOOD_M = 1.0        # [guess] within this of the sideline counts as "to the pin"
+SET_HEIGHT_BAND_M = (2.8, 4.5)  # [guess] too low (net risk) .. too high (slow, easy to defend)
+
 
 def _med(v):
     return round(median(v), 2) if v else None
+
+
+def _avg_max(v):
+    return (round(sum(v) / len(v), 2), round(max(v), 2)) if v else (None, None)
 
 
 def _grades(rec: list[dict]) -> dict:
     q = {g: sum(e["quality"] == g for e in rec) for g in ("A", "B", "C", "error")}
     graded = sum(q.values())
     return {"n": len(rec), **q, "positive": round((q["A"] + q["B"]) / graded, 2) if graded else None}
+
+
+def _attack_stats(att: list[dict]) -> dict:
+    n = len(att)
+    k = sum(e["attack_result"] == "kill" for e in att)
+    err = sum(e["attack_result"] == "error" for e in att)
+    speeds = [e["speed_mps"] for e in att if e.get("speed_mps") is not None]
+    avg_speed, max_speed = _avg_max(speeds)
+    return {"attempts": n, "kills": k, "errors": err, "in_play": n - k - err,
+            "efficiency": round((k - err) / n, 2) if n else None,
+            "avg_speed_mps": avg_speed, "max_speed_mps": max_speed}
+
+
+def _set_stats(sets: list[dict]) -> dict:
+    pins = [e["pin_distance_m"] for e in sets if e.get("pin_distance_m") is not None]
+    heights = [e["set_height_m"] for e in sets if e.get("set_height_m") is not None]
+    on_target = [e for e in sets if e.get("pin_distance_m") is not None and e.get("set_height_m") is not None
+                 and e["pin_distance_m"] <= SET_PIN_GOOD_M and SET_HEIGHT_BAND_M[0] <= e["set_height_m"] <= SET_HEIGHT_BAND_M[1]]
+    graded = [e for e in sets if e.get("pin_distance_m") is not None and e.get("set_height_m") is not None]
+    return {"n": len(sets), "avg_pin_distance_m": round(sum(pins) / len(pins), 2) if pins else None,
+            "avg_height_m": round(sum(heights) / len(heights), 2) if heights else None,
+            "on_target": round(len(on_target) / len(graded), 2) if graded else None}
 
 
 def team_stats(ev: dict) -> dict:
@@ -34,12 +69,14 @@ def team_stats(ev: dict) -> dict:
         rec = [e for e in mine if e["type"] == "reception"]
         q = {g: sum(e["quality"] == g for e in rec) for g in ("A", "B", "C", "error")}
         graded = sum(q.values())
+        serves = [e for e in mine if e["type"] == "serve"]
+        serve_speeds = _avg_max([e["speed_mps"] for e in serves if e.get("speed_mps") is not None])
         out[team] = {
-            "serves": sum(e["type"] == "serve" for e in mine),
+            "serves": len(serves), "serve_avg_speed_mps": serve_speeds[0], "serve_max_speed_mps": serve_speeds[1],
             "receptions": len(rec), "reception_quality": q,
             "reception_positive": round((q["A"] + q["B"]) / graded, 2) if graded else None,
-            "sets": sum(e["type"] == "set" for e in mine),
-            "attacks": sum(e["type"] == "attack" for e in mine),
+            "sets": _set_stats([e for e in mine if e["type"] == "set"]),
+            "attack": _attack_stats([e for e in mine if e["type"] == "attack"]),
             "blocks": sum(e["type"] == "block" for e in mine),
             "digs": sum(e["type"] == "dig" for e in mine),
             "reception_by_zone": {z: _grades([e for e in rec if e["zone"] == z]) for z in range(1, 7)},
@@ -50,7 +87,10 @@ def team_stats(ev: dict) -> dict:
             p = players.setdefault(str(e["player"]), {"team": e["team"], "touches": {}})
             p["touches"][e["type"]] = p["touches"].get(e["type"], 0) + 1
     for k, p in players.items():
-        p["reception"] = _grades([e for e in E if str(e.get("player")) == k and e["type"] == "reception"])
+        mine = [e for e in E if str(e.get("player")) == k]
+        p["reception"] = _grades([e for e in mine if e["type"] == "reception"])
+        p["attack"] = _attack_stats([e for e in mine if e["type"] == "attack"])
+        p["sets"] = _set_stats([e for e in mine if e["type"] == "set"])
     gaps = {"serve_to_reception": [], "reception_to_set": [], "set_to_attack": []}
     pairs = {("serve", "reception"): "serve_to_reception", ("reception", "set"): "reception_to_set",
              ("set", "attack"): "set_to_attack"}
