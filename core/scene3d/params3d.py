@@ -22,7 +22,9 @@ OUT_SIGMA = 6.0        # [guess] points this many sigma off are left out of the 
 # --- touches: the global choice (core.scene3d.rally3d) -----------------------------------------------------
 TOUCH_COST = 12.0      # [synthetic] score of one touch; THE main number
 TCN_P0 = 0.3           # [val] the touch detector (core.touch.tcn) at this score leaves a touch at TOUCH_COST
-TCN_GATE = 0.3         # [val] after the fit, a touch the detector scores below this (+-3 frames) is merged
+TCN_GATE = 0.35        # [val] after the fit, a touch the detector scores below this (+-3 frames) is merged
+                       #   (0.35 since Dec 18: holdouts 2-10 + val scored byte-identical; removes a confirmed-
+                       #   bad touch in test31 that scored 0.33, just above the old 0.3 gate)
                        #   back into its flights, if the merged flight still fits the picture
 TCN_LAMBDA = 0.0       # [real] nats of touch cost per nat of its log-odds inside the fit's choice. 3.0
                        #   was tried (Dec 17, holdouts 2-10 + val): no gain, and much slower; off
