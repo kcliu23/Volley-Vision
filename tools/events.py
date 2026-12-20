@@ -50,10 +50,10 @@ def main():
         print(f"[events] {stem}: {len(ev['rallies'])} rallies, {len(ev['events'])} touches: "
               + ", ".join(f"{k} {n}" for k, n in c.most_common()))
         for team, s in st["teams"].items():
-            q, a = s["reception_quality"], s["attack"]
+            q, atk = s["reception_quality"], s["attack"]
             print(f"[events] {stem}: {team:4s} serves {s['serves']}  receptions {s['receptions']} "
                   f"(A {q['A']} B {q['B']} C {q['C']} err {q['error']})  sets {s['sets']['n']}"
-                  f"  attacks {a['attempts']} (kill {a['kills']} err {a['errors']} eff {a['efficiency']})"
+                  f"  attacks {atk['attempts']} (kill {atk['kills']} err {atk['errors']} eff {atk['efficiency']})"
                   f"  blocks {s['blocks']}  digs {s['digs']}")
         print(f"[events] {stem}: timing (median s) {st['timing_s']}  side-out {st['side_out']}")
         for line in report(st):
@@ -84,7 +84,7 @@ def report(st: dict) -> list[str]:
         line = (f"#{k:>2s} {str(p['team']):4s} receptions {g['n']:2d} (A {g['A']} B {g['B']} C {g['C']} err {g['error']})"
                 f" positive {pct(g)}")
         if a["attempts"]:
-            speed = f" avg {a['avg_speed_mps']} max {a['max_speed_mps']} m/s" if a["avg_speed_mps"] else ""
+            speed = f" avg {a['avg_speed_mps']} max {a['max_speed_mps']} m/s" if a["avg_speed_mps"] is not None else ""
             line += f"   attacks {a['attempts']} (kill {a['kills']} err {a['errors']} eff {a['efficiency']}){speed}"
         if s["n"]:
             line += f"   sets {s['n']} (to pin avg {s['avg_pin_distance_m']} m, height avg {s['avg_height_m']} m, on target {s['on_target']})"

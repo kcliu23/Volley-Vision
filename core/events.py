@@ -35,12 +35,17 @@ def zone(xy, side: int) -> int | None:
             ("r", False): 1, ("m", False): 6, ("l", False): 5}[(lane, front)]
 
 
+TOUCH_FLIGHT_MAX_GAP = 15  # frames: a flight starting later than this after the touch isn't it
+                            # (the fit lost the ball in between) — leave speed/height/pin None
+
+
 def _flight_after(frame: int, flights: list[dict] | None) -> dict | None:
-    """The flight that starts right after this touch (within TOUCH_FLIGHT_TOL frames): the ball's
-    outgoing speed and (for a set) apex belong to this flight, not the touch's own frame."""
+    """The flight that starts right after this touch, within TOUCH_FLIGHT_TOL..TOUCH_FLIGHT_MAX_GAP
+    frames: the ball's outgoing speed and (for a set) apex belong to this flight, not the touch's
+    own frame."""
     if not flights:
         return None
-    cand = [f for f in flights if f["f0"] >= frame - TOUCH_FLIGHT_TOL]
+    cand = [f for f in flights if frame - TOUCH_FLIGHT_TOL <= f["f0"] <= frame + TOUCH_FLIGHT_MAX_GAP]
     return min(cand, key=lambda f: f["f0"]) if cand else None
 
 
@@ -53,12 +58,16 @@ def build(touches: list[dict], rallies: list[dict], clip: str, fps: float | None
       pin_distance_m  (set only) how far inside the sideline the set landed sideways, PIN_Y_M - |y|
                        at the touch itself (a set barely drifts sideways before being hit again,
                        so the touch position is a fair stand-in for "where the set ends up")
-      attack_land     (attack only, rally end == "in") {xy, angle_deg, zone}: where it landed and
-                       the angle off the net-perpendicular (0 = straight down the line)
-      attack_result   (attack only) "kill" / "error" / "in_play": whether this was the rally's last
-                       touch, and who won if so — not FIVB's exact kill/error rulebook (e.g. a
-                       blocked attack and a hitting error both read as "error" here), a first cut
-    All four are None when ball3d isn't given, or when the fit doesn't cover this touch's moment."""
+      attack_land     (attack only, the rally's LAST real touch, end == "in") {xy, angle_deg, zone}:
+                       where it landed and the angle off the net-perpendicular (0 = line)
+      attack_result   (attack only) "kill" / "error" / "in_play": in_play unless this was the
+                       rally's last real touch; "kill"/"error" only once both this touch's team
+                       and the rally's winner are known (else left None, same as core.stats
+                       already excludes unknown-winner rallies from side_out/serve_won) — not
+                       FIVB's exact kill/error rulebook (e.g. a blocked attack and a hitting error
+                       both read as "error" here), a first cut
+    speed_mps/set_height_m/pin_distance_m are None when ball3d isn't given or doesn't cover this
+    touch's moment; attack_land/attack_result follow the rules above regardless of ball3d."""
     flights = (ball3d or {}).get("flights")
     R, E = [], []
     for ri, r in enumerate(rallies, 1):
@@ -83,9 +92,15 @@ def build(touches: list[dict], rallies: list[dict], clip: str, fps: float | None
                 set_height = fl.get("apex_m") if fl else None
                 pin_dist = round(PIN_Y_M - abs(xyz[1]), 2) if xyz is not None else None
             elif kind == "attack":
-                attack_result = "kill" if (seq - 1 == last_real and team == R[-1]["winner"]) else (
-                    "error" if (seq - 1 == last_real and team != R[-1]["winner"]) else "in_play")
-                land = r.get("land") if r.get("end") == "in" else None
+                is_last = seq - 1 == last_real
+                winner = R[-1]["winner"]
+                if not is_last:
+                    attack_result = "in_play"
+                elif team in ("near", "far") and winner in ("near", "far"):
+                    attack_result = "kill" if team == winner else "error"
+                # else: last touch, but team or winner unresolved — leave attack_result None,
+                # same as core.stats already excludes unknown-winner rallies from side_out/serve_won
+                land = r.get("land") if is_last and r.get("end") == "in" else None
                 if land is not None and xyz is not None and side in (-1, 1):
                     dx, dy = land[0] - xyz[0], land[1] - xyz[1]
                     attack_land = {"xy": land, "zone": zone(land, -side),
