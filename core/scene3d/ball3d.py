@@ -31,7 +31,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from core.scene3d.chainsolve import block_tridiagonal_solve
+from core.scene3d.chainsolve import block_normal_equations, block_tridiagonal_solve
 
 G = np.array([0.0, 0.0, -9.81])
 from core.scene3d.params3d import (  # noqa: E402
@@ -560,9 +560,8 @@ def fit_rally_chain(segs: list[Segment], links: list[Link], cam, sigma_px: float
     status = 0
     for _ in range(max_iter):
         Jb = [J[:, c] for c in blocks]
-        diag = [Jb[k].T @ Jb[k] for k in range(K)]
-        offdiag = [Jb[k].T @ Jb[k + 1] for k in range(K - 1)]
-        rhs = [-(Jb[k].T @ r) for k in range(K)]
+        diag, offdiag, rhs = block_normal_equations(Jb, r)
+        rhs = [-b for b in rhs]
         damped = []
         for k in range(K):
             d = np.diag(diag[k]).copy()

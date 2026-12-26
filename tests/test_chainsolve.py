@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from core.scene3d.chainsolve import block_tridiagonal_solve
+from core.scene3d.chainsolve import block_normal_equations, block_tridiagonal_solve
 
 
 def _dense_from_blocks(diag, offdiag):
@@ -78,3 +78,52 @@ def test_empty():
 def test_shape_mismatch_raises():
     with pytest.raises(ValueError):
         block_tridiagonal_solve([np.eye(6), np.eye(6)], [], [np.zeros(6), np.zeros(6)])
+
+
+def _naive_normal_equations(Jb, r):
+    """The obvious, one-block-at-a-time way to compute the same numbers block_normal_equations
+    does - the reference these batched/grouped results must match exactly."""
+    n = len(Jb)
+    diag = [Jb[k].T @ Jb[k] for k in range(n)]
+    offdiag = [Jb[k].T @ Jb[k + 1] for k in range(n - 1)]
+    rhs = [Jb[k].T @ r for k in range(n)]
+    return diag, offdiag, rhs
+
+
+@pytest.mark.parametrize("sizes", [
+    [7] * 10,                                   # the common case: every block the same width
+    [7, 7, 7, 7, 6],                             # fit_rally_chain's actual shape: last block narrower
+    [7, 8, 7, 7, 6],                             # one spin-flagged flight (+1 wide) in the middle
+    [6, 7, 8, 6, 7, 8, 7],                       # no two consecutive blocks the same width
+    [5],                                         # a single block: no offdiag at all
+    [6, 6],                                      # two blocks, one offdiag pair
+])
+def test_block_normal_equations_matches_naive(sizes):
+    rng = np.random.default_rng(3)
+    rows = 50
+    Jb = [rng.normal(size=(rows, s)) for s in sizes]
+    r = rng.normal(size=rows)
+    diag, offdiag, rhs = block_normal_equations(Jb, r)
+    ndiag, noffdiag, nrhs = _naive_normal_equations(Jb, r)
+    for a, b in zip(diag, ndiag):
+        assert np.allclose(a, b, atol=1e-10)
+    for a, b in zip(offdiag, noffdiag):
+        assert np.allclose(a, b, atol=1e-10)
+    for a, b in zip(rhs, nrhs):
+        assert np.allclose(a, b, atol=1e-10)
+
+
+def test_block_normal_equations_feeds_tridiagonal_solve():
+    """The batched path's output must be usable by block_tridiagonal_solve exactly like the
+    naive per-block one - this is how fit_rally_chain actually uses it."""
+    rng = np.random.default_rng(4)
+    sizes = [7, 7, 7, 6]
+    rows = 40
+    Jb = [rng.normal(size=(rows, s)) for s in sizes]
+    r = rng.normal(size=rows)
+    diag, offdiag, rhs = block_normal_equations(Jb, r)
+    damped = [d + np.eye(d.shape[0]) * 1e-3 for d in diag]
+    x = block_tridiagonal_solve(damped, offdiag, rhs)
+    A, _, _ = _dense_from_blocks(damped, offdiag)
+    x_dense = np.linalg.solve(A, np.concatenate(rhs))
+    assert np.allclose(np.concatenate(x), x_dense, atol=1e-8, rtol=1e-6)

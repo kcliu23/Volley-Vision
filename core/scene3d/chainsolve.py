@@ -47,3 +47,39 @@ def block_tridiagonal_solve(diag: list[np.ndarray], offdiag: list[np.ndarray],
     for i in range(n - 2, -1, -1):
         x[i] = np.linalg.solve(Y[i], g[i] - offdiag[i] @ x[i + 1])
     return x
+
+
+def block_normal_equations(Jb: list[np.ndarray], r: np.ndarray) -> tuple[list, list, list]:
+    """diag[k] = Jb[k].T @ Jb[k], offdiag[k] = Jb[k].T @ Jb[k+1], rhs[k] = Jb[k].T @ r - the normal
+    equations' blocks for block_tridiagonal_solve, from one (rows, n_k) column-slice of a
+    Jacobian per block (all sharing the same `rows`, only n_k - a flight's own parameter count -
+    varies block to block, usually just one or two distinct widths across a whole rally: spin is
+    the only thing that changes it). A rally can be dozens of flights long; doing this one block
+    at a time in plain Python (one tiny matmul dispatch per flight per solver iteration) is real,
+    measured overhead (ball3d.fit_rally_chain) - grouping same-shaped blocks into one batched
+    matmul call each cuts that down to a handful of calls regardless of how long the rally is."""
+    n = len(Jb)
+    sizes = [A.shape[1] for A in Jb]
+    by_size: dict[int, list[int]] = {}
+    for k, s in enumerate(sizes):
+        by_size.setdefault(s, []).append(k)
+    diag = [None] * n
+    rhs = [None] * n
+    for idxs in by_size.values():
+        A = np.stack([Jb[k] for k in idxs])                      # (G, rows, s)
+        D = np.matmul(A.transpose(0, 2, 1), A)                    # (G, s, s): A[g].T @ A[g]
+        b = np.einsum("gri,r->gi", A, r)                          # (G, s): A[g].T @ r
+        for i, k in enumerate(idxs):
+            diag[k] = D[i]
+            rhs[k] = b[i]
+    offdiag = [None] * (n - 1)
+    by_pair: dict[tuple[int, int], list[int]] = {}
+    for k in range(n - 1):
+        by_pair.setdefault((sizes[k], sizes[k + 1]), []).append(k)
+    for idxs in by_pair.values():
+        A = np.stack([Jb[k] for k in idxs])                       # (G, rows, sa)
+        B = np.stack([Jb[k + 1] for k in idxs])                   # (G, rows, sb)
+        C = np.matmul(A.transpose(0, 2, 1), B)                    # (G, sa, sb): A[g].T @ B[g]
+        for i, k in enumerate(idxs):
+            offdiag[k] = C[i]
+    return diag, offdiag, rhs
