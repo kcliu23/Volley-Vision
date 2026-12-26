@@ -1,7 +1,7 @@
 """core.scene3d.ball3d.fit_rally: recovers known 3D flights from noisy 2D through a known camera."""
 import numpy as np
 
-from core.scene3d.ball3d import BALL_D, DRAG_K, Link, Segment, fit_rally, traj
+from core.scene3d.ball3d import BALL_D, DRAG_K, Link, Segment, fit_rally, fit_rally_chain, traj
 from evaluation.sim_rally import FPS, flight
 
 
@@ -34,6 +34,26 @@ def test_pass_then_set_with_a_touch(camera, rng):
     e = np.r_[np.linalg.norm(fit.at(0, s1.t) - X1, axis=1), np.linalg.norm(fit.at(1, s2.t) - X2, axis=1)]
     assert np.median(e) < 0.15
     assert np.linalg.norm(fit.at(0, 1.2) - fit.at(1, 1.2)) < 0.3          # the flights meet at the touch
+
+
+def test_chain_solver_matches_fit_rally_on_a_multi_touch_rally(camera, rng):
+    """fit_rally_chain (the block-tridiagonal LM solver) must recover the same 3D path as
+    fit_rally on a rally long enough to actually exercise the chain (3+ flights, 2+ touches) -
+    fit_rally itself only gets this check via a synthetic 2-flight rally above."""
+    pts = [np.array(p) for p in
+           ([-6.0, 1.0, 1.0], [-1.0, -0.5, 2.5], [-1.5, 3.5, 3.0], [0.5, -2.0, 2.0])]
+    segs, Xs, t0 = [], [], 0.0
+    for p0, p1 in zip(pts[:-1], pts[1:]):
+        s, X = segment(camera, p0, p1, 1.0, t0, rng)
+        segs.append(s)
+        Xs.append(X)
+        t0 += 1.0
+    links = [Link(k, 1.0 * (k + 1)) for k in range(len(segs) - 1)]
+    fit = fit_rally_chain(segs, links, camera)
+    e = np.concatenate([np.linalg.norm(fit.at(k, s.t) - X, axis=1) for k, (s, X) in enumerate(zip(segs, Xs))])
+    assert np.median(e) < 0.15
+    for k in range(len(segs) - 1):
+        assert np.linalg.norm(fit.at(k, links[k].t) - fit.at(k + 1, links[k].t)) < 0.3
 
 
 def test_drag_flight_matches_a_fine_reference():
