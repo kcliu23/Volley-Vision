@@ -64,11 +64,11 @@ from core.scene3d.params3d import (  # noqa: F401
 # again. fit_rally's generic sparse solver (lsmr) is fast for a short rally but its iteration
 # count grows with chain length (one fit on a 46-flight rally took 1378 evaluations, 99 s);
 # fit_rally_chain exploits that touches only couple adjacent flights (same answer, same residuals
-# - core.scene3d.chainsolve) and stays fast there, but has more per-call overhead that isn't worth
-# it on a short rally (every clip tested below 36 flights was faster on fit_rally). VV_CHAIN_MIN
-# gates which solver a rally of a given size gets; 40 is comfortably above every ordinary rally
-# tested and below the long ones (test46, 46+) this was built for.
-_CHAIN_MIN = int(os.environ.get("VV_CHAIN_MIN", "40"))
+# - core.scene3d.chainsolve) and stays fast there. Below ~20 flights its own per-call overhead
+# (mostly fixed Jacobian-sparsity setup, batched since 2026-12-26) isn't worth it; above that it's
+# at or ahead of fit_rally even before the long-rally cases this was built for. VV_CHAIN_MIN gates
+# which solver a rally of a given size gets.
+_CHAIN_MIN = int(os.environ.get("VV_CHAIN_MIN", "20"))
 
 
 def _fit(segs, links, cam, **kw):

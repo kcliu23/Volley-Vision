@@ -82,5 +82,21 @@ limitation affecting both solvers, not something my change introduced, (b) K=2 i
 the K>=40 gate, so it's never exposed in production as currently shipped, (c) fixing ambiguous-
 depth reconstruction in general is a much bigger, separate problem.
 
-Next: full 14-clip holdout+test battery (accuracy + timing) to see whether the gate can now come
-down from 40 given the improved 20-36-flight numbers.
+## Result: full 14-clip battery at VV_CHAIN_MIN=20 (down from 40)
+
+Timing (noisy machine, background load throughout - treat magnitudes loosely, trend is clear):
+TOTAL 943.7s -> 683.8s, 1.38x overall. test46 3.16x (even better than the pre-batching 2.14x).
+Most clips near parity (0.82-1.08x). holdout1 showed 0.49x but verified via a direct rerun + a
+sizes-logging check that fit_rally_chain is never even called for it at this gate (K never
+reaches 20) - confirmed pure machine noise, not a regression, by rerunning it alone right after
+(20.4s, much closer to baseline's 16.7s than the batch run's 33.9s).
+
+Accuracy (evaluation.touches3d, all 14 clips, 173 real touches total): baseline 163 found/10
+missed/53 invented vs gate20 162 found/11 missed/53 invented - one single touch flipped, on
+test46, identical to the flip already seen in the earlier (pre-batching) gate-vs-baseline
+comparison - the same pre-existing solver non-determinism, not a new issue.
+
+Committing gate=20 as the new default. Next: re-test VV_CHAIN_MIN=0 (every rally, including the
+tiny ones) now that batching cut overhead ~10x - worth checking if the picture changed enough to
+drop the gate requirement for genuinely tiny rallies too, now that the clear-loss zone found
+tonight (the <20-flight range) might have shrunk.
