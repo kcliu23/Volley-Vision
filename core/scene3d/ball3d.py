@@ -27,8 +27,11 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 import numpy as np
+
+from core.scene3d.chainsolve import block_tridiagonal_solve
 
 G = np.array([0.0, 0.0, -9.81])
 from core.scene3d.params3d import (  # noqa: E402
@@ -261,24 +264,15 @@ def _init_segment(seg: Segment, P: _Proj, default_depth: float) -> np.ndarray:
     return np.r_[sol[0], sol[1] if len(dt) > 1 else np.zeros(3)]
 
 
-def fit_rally(segs: list[Segment], links: list[Link], cam, sigma_px: float = 3.0, size_rel: float = 0.15,
-              link_sigma: float = 0.05, bounce_sigma: float = 0.05, default_depth: float = 12.0,
-              loss: str = "soft_l1", time_sigma: float = 1 / 60, drag: float = DRAG_K,
-              fit_drag: bool = False, net_h: float | None = None, solid_sigma: float = SOLID_SIGMA_M,
-              anchors: list | None = None, spin: list | None = None) -> Fit3D:
-    """All flights of a rally together. sigma_px: 2D position noise; size_rel: relative noise of
-    the ball's pixel size; link_sigma (m): how exactly consecutive flights meet at a touch;
-    time_sigma (s): how far off a detected touch time may be. Each touch's exact time is solved
-    too (at attack speed one frame is ~30 cm, so a touch a frame off would bend both flights).
-    drag: air-drag constant k (0 = pure parabola); fit_drag: also fit k (one value for the rally).
-    Solid things: a flight can't go through the floor or (net_h given) through the net; a ball
-    that meets them is a touch / bounce between flights, never inside one.
-    anchors: [{"k": flight, "t": time (s), "side": -1 near / +1 far / 0 both, "spot": (x, y) or
-    None}] - a touch made by a player: the ball is on their side of the net (up to
-    ANCHOR_OVER_M past it), within ANCHOR_REACH_M (horizontally) of where they stood.
-    spin: [bool] per flight: also fit that flight's spin lift (traj), pulled toward none
-    (SPIN_SIGMA_A) and kept under SPIN_MAX_A; None = no spin anywhere."""
-    from scipy.optimize import least_squares
+def _rally_problem(segs: list[Segment], links: list[Link], cam, sigma_px: float, size_rel: float,
+                    link_sigma: float, bounce_sigma: float, default_depth: float, loss: str,
+                    time_sigma: float, drag: float, fit_drag: bool, net_h: float | None,
+                    solid_sigma: float, anchors: list | None, spin: list | None):
+    """Everything about a rally's least-squares problem that fit_rally and fit_rally_chain must
+    build identically: theta0, the resid() closure (with its robust-loss folding and every
+    physics/anchor/rules term), and the bookkeeping (K flights, NL links, SI spin indices, D drag
+    index, flight() -> parameter indices) each solver needs to assemble its own Jacobian. Neither
+    solver may special-case the physics - only how the linear step is solved may differ."""
     P = _Proj(cam)
     K = len(segs)
     theta0 = np.concatenate([_init_segment(s, P, default_depth) for s in segs])
@@ -413,12 +407,39 @@ def fit_rally(segs: list[Segment], links: list[Link], cam, sigma_px: float = 3.0
             add(np.array([(th[-1] - math.log(DRAG_K)) / math.log(2)]), D)
         return np.concatenate(out)
 
+    return SimpleNamespace(P=P, K=K, NL=NL, SI=SI, D=D, theta0=theta0, resid=resid, unpack=unpack,
+                           pos=pos, flight=flight, kd=kd, cols=cols, segs=segs, links=links)
+
+
+def fit_rally(segs: list[Segment], links: list[Link], cam, sigma_px: float = 3.0, size_rel: float = 0.15,
+              link_sigma: float = 0.05, bounce_sigma: float = 0.05, default_depth: float = 12.0,
+              loss: str = "soft_l1", time_sigma: float = 1 / 60, drag: float = DRAG_K,
+              fit_drag: bool = False, net_h: float | None = None, solid_sigma: float = SOLID_SIGMA_M,
+              anchors: list | None = None, spin: list | None = None) -> Fit3D:
+    """All flights of a rally together. sigma_px: 2D position noise; size_rel: relative noise of
+    the ball's pixel size; link_sigma (m): how exactly consecutive flights meet at a touch;
+    time_sigma (s): how far off a detected touch time may be. Each touch's exact time is solved
+    too (at attack speed one frame is ~30 cm, so a touch a frame off would bend both flights).
+    drag: air-drag constant k (0 = pure parabola); fit_drag: also fit k (one value for the rally).
+    Solid things: a flight can't go through the floor or (net_h given) through the net; a ball
+    that meets them is a touch / bounce between flights, never inside one.
+    anchors: [{"k": flight, "t": time (s), "side": -1 near / +1 far / 0 both, "spot": (x, y) or
+    None}] - a touch made by a player: the ball is on their side of the net (up to
+    ANCHOR_OVER_M past it), within ANCHOR_REACH_M (horizontally) of where they stood.
+    spin: [bool] per flight: also fit that flight's spin lift (traj), pulled toward none
+    (SPIN_SIGMA_A) and kept under SPIN_MAX_A; None = no spin anywhere."""
+    from scipy.optimize import least_squares
+    pr = _rally_problem(segs, links, cam, sigma_px, size_rel, link_sigma, bounce_sigma, default_depth,
+                        loss, time_sigma, drag, fit_drag, net_h, solid_sigma, anchors, spin)
+    theta0, resid = pr.theta0, pr.resid
+
     # Each flight's residuals depend only on its own 6 numbers (+ touch times, drag): the slopes
     # are estimated with all flights nudged at once, not one number at a time (~10-20x fewer
     # evaluations on a long rally; the same finite-difference slopes, the same solver).
     from scipy.optimize._numdiff import approx_derivative, group_columns
     from scipy.sparse import lil_matrix
     resid(theta0, record=True)
+    cols = pr.cols
     S = lil_matrix((sum(n for n, _ in cols), len(theta0)), dtype=int)
     row = 0
     for n, c in cols:
@@ -441,8 +462,16 @@ def fit_rally(segs: list[Segment], links: list[Link], cam, sigma_px: float = 3.0
 
     kw = {"tr_solver": "lsmr", "tr_options": {"regularize": False, "atol": 1e-10, "btol": 1e-10}} if sparse else {}
     r = least_squares(resid, theta0, jac=jac, loss="linear", x_scale="jac", max_nfev=200 * len(theta0), **kw)
-    th = r.x
-    # per-segment reprojection rms and covariance
+    J = r.jac.toarray() if hasattr(r.jac, "toarray") else r.jac
+    return _rally_fit3d(pr, r.x, J, r.fun, float(r.cost), int(r.nfev), int(r.status))
+
+
+def _rally_fit3d(pr, th: np.ndarray, J: np.ndarray, res: np.ndarray, cost: float, nfev: int,
+                  status: int) -> Fit3D:
+    """Package a converged theta (+ the Jacobian and residual at that point, for the covariance
+    estimate) into the Fit3D both solvers return - identical regardless of which one found th."""
+    P, K, links, segs = pr.P, pr.K, pr.links, pr.segs
+    unpack, pos, kd, SI = pr.unpack, pr.pos, pr.kd, pr.SI
     seg_rms, all_e = [], []
     for k, s in enumerate(segs):
         uv, _ = P(pos(k, th, s.t))
@@ -451,8 +480,6 @@ def fit_rally(segs: list[Segment], links: list[Link], cam, sigma_px: float = 3.0
         all_e.extend(e.tolist())
     covs = [None] * K
     try:
-        J = r.jac.toarray() if hasattr(r.jac, "toarray") else r.jac
-        res = r.fun
         dof = max(len(res) - len(th), 1)
         s2 = max(float(np.sum(res ** 2)) / dof, 1.0)
         C = np.linalg.pinv(J.T @ J) * s2
@@ -461,10 +488,115 @@ def fit_rally(segs: list[Segment], links: list[Link], cam, sigma_px: float = 3.0
         pass
     touch_t = [L.t + float(th[6 * K + j]) for j, L in enumerate(links)]
     return Fit3D(unpack(th), [s.tr for s in segs], covs, float(np.median(all_e)) if all_e else float("nan"),
-                 seg_rms, {"cost": float(r.cost), "nfev": int(r.nfev), "status": int(r.status),
+                 seg_rms, {"cost": cost, "nfev": nfev, "status": status,
                            "touch_t": touch_t, "median_px": float(np.median(all_e)) if all_e else None,
                            "drag": kd(th)}, kd(th),
                  [float(th[SI[k]]) if k in SI else 0.0 for k in range(K)] if SI else None)
+
+
+def fit_rally_chain(segs: list[Segment], links: list[Link], cam, sigma_px: float = 3.0,
+                     size_rel: float = 0.15, link_sigma: float = 0.05, bounce_sigma: float = 0.05,
+                     default_depth: float = 12.0, loss: str = "soft_l1", time_sigma: float = 1 / 60,
+                     drag: float = DRAG_K, net_h: float | None = None,
+                     solid_sigma: float = SOLID_SIGMA_M, anchors: list | None = None,
+                     spin: list | None = None, max_iter: int = 100) -> Fit3D:
+    """Same fit as fit_rally (identical residuals - see its docstring), solved with a
+    Levenberg-Marquardt loop whose linear step exploits the chain structure instead of scipy's
+    generic sparse lsmr: flight k's parameters only ever appear in a residual alongside flight
+    k's own observations or the touch linking it to flight k+1, never any flight further away,
+    so the Gauss-Newton normal equations are block-tridiagonal - solved exactly, in one pass over
+    the chain, by block_tridiagonal_solve (see core/scene3d/chainsolve.py) instead of iterating.
+    No fit_drag: a single drag number shared by every flight would couple the whole chain
+    together, breaking the block-tridiagonal structure this solver relies on - fit_rally always
+    has that option; the real pipeline never sets it (see its docstring)."""
+    from scipy.optimize._numdiff import approx_derivative, group_columns
+    from scipy.sparse import lil_matrix
+
+    pr = _rally_problem(segs, links, cam, sigma_px, size_rel, link_sigma, bounce_sigma, default_depth,
+                        loss, time_sigma, drag, False, net_h, solid_sigma, anchors, spin)
+    K, NL, SI, theta0, resid = pr.K, pr.NL, pr.SI, pr.theta0, pr.resid
+    if NL != K - 1:
+        raise AssertionError(f"fit_rally_chain: expected one link per adjacent flight pair, got "
+                              f"{K} flights and {NL} links")
+
+    # superblock k (k < K-1): flight k's 6 numbers (+ its spin number, if any) + the time offset
+    # of the touch right after it. superblock K-1 (the last flight): just its own 6 (+ spin). Two
+    # adjacent flights, and the link between them, are the only residual group spanning two
+    # superblocks (the touch/bounce term) - everything else is local to one superblock - so
+    # putting a link's offset with the flight BEFORE it makes consecutive superblocks couple only
+    # to their immediate neighbour, the structure block_tridiagonal_solve needs.
+    def block_cols(k):
+        c = list(range(6 * k, 6 * k + 6))
+        if k in SI:
+            c.append(SI[k])
+        if k < K - 1:
+            c.append(6 * K + k)
+        return c
+    blocks = [block_cols(k) for k in range(K)]
+
+    resid(theta0, record=True)
+    cols = pr.cols
+    S = lil_matrix((sum(n for n, _ in cols), len(theta0)), dtype=int)
+    row = 0
+    for n, c in cols:
+        if n:
+            S[row:row + n, c] = 1
+        row += n
+    S = S.tocsr()
+    groups = group_columns(S)
+
+    def jac(th):
+        # dense: each superblock is only 6-8 columns, so the per-block slicing and matmuls below
+        # are plain small numpy arrays - sparse objects would cost more in overhead than they'd
+        # save here, unlike the whole-rally matrix scipy's lsmr solves.
+        return approx_derivative(resid, th, method="2-point", sparsity=(S, groups)).toarray()
+
+    theta = theta0.copy()
+    r = resid(theta)
+    cost = float(r @ r) / 2    # scipy's OptimizeResult.cost convention: 0.5 * sum(residual^2)
+    J = jac(theta)
+    nfev = 2
+    lam = 1e-3
+    status = 0
+    for _ in range(max_iter):
+        Jb = [J[:, c] for c in blocks]
+        diag = [Jb[k].T @ Jb[k] for k in range(K)]
+        offdiag = [Jb[k].T @ Jb[k + 1] for k in range(K - 1)]
+        rhs = [-(Jb[k].T @ r) for k in range(K)]
+        damped = []
+        for k in range(K):
+            d = np.diag(diag[k]).copy()
+            d[d <= 0] = 1.0
+            damped.append(diag[k] + lam * np.diag(d))
+        delta_blocks = block_tridiagonal_solve(damped, offdiag, rhs)
+        delta = np.zeros(len(theta))
+        for k, c in enumerate(blocks):
+            delta[c] = delta_blocks[k]
+        theta_new = theta + delta
+        r_new = resid(theta_new)
+        nfev += 1
+        cost_new = float(r_new @ r_new) / 2
+        step = float(np.linalg.norm(delta))
+        if cost_new < cost:
+            improved = cost - cost_new
+            theta, r, cost = theta_new, r_new, cost_new
+            lam = max(lam / 3, 1e-12)
+            # only re-linearize (the expensive step) once a step is actually taken - a rejected
+            # trial tries again from the same point, so the Jacobian there hasn't changed.
+            if improved < 1e-8 * max(cost, 1.0) or step < 1e-8 * (np.linalg.norm(theta) + 1e-10):
+                status = 2
+                break
+            J = jac(theta)
+            nfev += 1
+        else:
+            lam = min(lam * 5, 1e12)
+            if lam >= 1e12:
+                status = 1
+                break
+    else:
+        status = 0
+
+    return _rally_fit3d(pr, theta, J, r, cost, nfev, status)
 
 
 # --- the clip's 2D observations, prepared for the fit -------------------------------------------

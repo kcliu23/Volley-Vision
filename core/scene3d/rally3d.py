@@ -30,11 +30,12 @@ Set numbers (TOUCH_COST first) live in core.scene3d.params3d, each marked with h
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, field
 
 import numpy as np
 
-from core.scene3d.ball3d import BALL_D, G, Link, Segment, fit_rally
+from core.scene3d.ball3d import BALL_D, G, Link, Segment, fit_rally, fit_rally_chain
 from core.scene3d.params3d import (  # noqa: F401
     DV_SOFT,
     GRID_S,
@@ -57,6 +58,20 @@ from core.scene3d.params3d import (  # noqa: F401
     TURN_DEG,
     TURN_MIN_WEIGHT,
 )
+
+# A rally gets re-solved several times as it's refined (dropped points, bounce / illegal-touch /
+# serve-fault checks, a spin retry): each refit is the whole rally's joint least-squares problem
+# again. fit_rally's generic sparse solver (lsmr) is fast for a short rally but its iteration
+# count grows with chain length (one fit on a 46-flight rally took 1378 evaluations, 99 s);
+# fit_rally_chain exploits that touches only couple adjacent flights (same answer, same residuals
+# - core.scene3d.chainsolve) and stays fast there, but has more per-call overhead that isn't worth
+# it on a short rally. VV_CHAIN_MIN gates which solver a rally of a given size gets; unset (or a
+# number higher than any real rally) keeps every rally on fit_rally until this is validated.
+_CHAIN_MIN = int(os.environ.get("VV_CHAIN_MIN", "999999"))
+
+
+def _fit(segs, links, cam, **kw):
+    return fit_rally_chain(segs, links, cam, **kw) if len(segs) >= _CHAIN_MIN else fit_rally(segs, links, cam, **kw)
 
 
 def huber(r):
@@ -298,7 +313,7 @@ def choose(o: Obs, cam, cands: list[int]) -> list[int]:
 
 def _drag_piece_score(o: Obs, i: int, j: int, cam) -> tuple[float, object]:
     seg = o.segment(i, j)
-    fit = fit_rally([seg], [], cam, net_h=o.net_h)
+    fit = _fit([seg], [], cam, net_h=o.net_h)
     uvp = cam.project(fit.at(0, seg.t))
     r = [((uvp - seg.uv) / o.sigma * np.sqrt(seg.w)[:, None]).ravel()]
     z = cam.depth(fit.at(0, seg.t))
@@ -441,7 +456,7 @@ def _with_spin(o: Obs, cam, segs, links, bounds, anchors, fit, bad, log):
     flags = [k in bad and (mode == "all" or 0 < k < n - 1) for k in range(n)]
     if not any(flags):
         return fit, bad
-    fit_s = fit_rally(segs, links, cam, net_h=o.net_h, anchors=anchors, spin=flags)
+    fit_s = _fit(segs, links, cam, net_h=o.net_h, anchors=anchors, spin=flags)
     bad_s = _bad_flights(o, cam, segs, bounds, fit_s)
     if len(bad_s) < len(bad):
         log(f"spin fixed {len(bad) - len(bad_s)} of {len(bad)} badly fitting flights")
@@ -455,7 +470,7 @@ def _anchors_fit(o: Obs, cam, segs, links, bounds, bounces=(), rules: bool = Tru
     use_rules = rules and rules_on() and o.net_h is not None
     if not o.touchers and not o.who and not use_rules:
         return []
-    fit0 = fit_rally(segs, links, cam, net_h=o.net_h, spin=spin_flags(len(segs)))
+    fit0 = _fit(segs, links, cam, net_h=o.net_h, spin=spin_flags(len(segs)))
 
     def depth(k, tc):
         X = 0.5 * (fit0.at(k - 1, np.array([tc]))[0] + fit0.at(k, np.array([tc]))[0])
@@ -647,7 +662,7 @@ def _best_bounce(o: Obs, cam, i: int, j: int) -> tuple[int, float] | None:
     for b in range(i + MIN_PTS, j - MIN_PTS + 1):
         segs = [o.segment(i, b), o.segment(b, j)]
         tc = 0.5 * (o.t[b - 1] + o.t[b])
-        fit = fit_rally(segs, [Link(0, tc, "bounce", max(0.5 / o.fps, 0.5 * (o.t[b] - o.t[b - 1])))], cam, net_h=o.net_h)
+        fit = _fit(segs, [Link(0, tc, "bounce", max(0.5 / o.fps, 0.5 * (o.t[b] - o.t[b - 1])))], cam, net_h=o.net_h)
         e = np.concatenate([np.hypot(*(cam.project(fit.at(k, s.t)) - s.uv).T) for k, s in enumerate(segs)])
         m = float(np.median(e))
         if best is None or m < best[1]:
@@ -738,7 +753,7 @@ def _solve_once(o: Obs, cam, hints, log):
         segs = [o.segment(a, b) for a, b in zip(bounds[:-1], bounds[1:])]
         links = _links(o, bounds, bounces)
         anchors = _anchors_fit(o, cam, segs, links, bounds, bounces)
-        fit = fit_rally(segs, links, cam, net_h=o.net_h, anchors=anchors, spin=spin_flags(len(segs)))
+        fit = _fit(segs, links, cam, net_h=o.net_h, anchors=anchors, spin=spin_flags(len(segs)))
         drop = False                                     # wrong points: out of the final fit
         for k, sg_ in enumerate(segs):
             e = np.abs(cam.project(fit.at(k, sg_.t)) - sg_.uv).max(axis=1) / o.sigma
@@ -746,7 +761,7 @@ def _solve_once(o: Obs, cam, hints, log):
             if off.any() and (~off).sum() >= MIN_PTS:
                 sg_.w = np.where(off, 0.0, sg_.w); drop = True
         if drop:
-            fit = fit_rally(segs, links, cam, net_h=o.net_h, anchors=anchors, spin=spin_flags(len(segs)))
+            fit = _fit(segs, links, cam, net_h=o.net_h, anchors=anchors, spin=spin_flags(len(segs)))
         bad = []
         for k, s in enumerate(segs):
             e = np.hypot(*(cam.project(fit.at(k, s.t)) - s.uv).T)
@@ -783,7 +798,7 @@ def _solve_once(o: Obs, cam, hints, log):
             nsegs = [o.segment(a_, b_) for a_, b_ in zip(nb[:-1], nb[1:])]
             nlinks = _links(o, nb, nbo)
             nanch = _anchors_fit(o, cam, nsegs, nlinks, nb, nbo)
-            nfit = fit_rally(nsegs, nlinks, cam, net_h=o.net_h, anchors=nanch, spin=spin_flags(len(nsegs)))
+            nfit = _fit(nsegs, nlinks, cam, net_h=o.net_h, anchors=nanch, spin=spin_flags(len(nsegs)))
             before, after = err_in(segs, fit, lo, hi), err_in(nsegs, nfit, lo, hi)
             tb = 0.5 * (o.t[b - 1] + o.t[b]); kb = nb.index(b)
             z_join = float(nfit.at(kb, np.array([tb]))[0][2])
@@ -811,7 +826,7 @@ def _solve_once(o: Obs, cam, hints, log):
         segs = [o.segment(a, b) for a, b in zip(bounds[:-1], bounds[1:])]
         links = _links(o, bounds, bounces)
         anchors = _anchors_fit(o, cam, segs, links, bounds, bounces)
-        fit = fit_rally(segs, links, cam, net_h=o.net_h, anchors=anchors, spin=spin_flags(len(segs)))
+        fit = _fit(segs, links, cam, net_h=o.net_h, anchors=anchors, spin=spin_flags(len(segs)))
         bad = []
         for k, s_ in enumerate(segs):
             e = np.hypot(*(cam.project(fit.at(k, s_.t)) - s_.uv).T)
@@ -830,7 +845,7 @@ def _solve_once(o: Obs, cam, hints, log):
         segs = [o.segment(a, b) for a, b in zip(bounds[:-1], bounds[1:])]
         links = _links(o, bounds, bounces)
         anchors = _anchors_fit(o, cam, segs, links, bounds, bounces)
-        fit = fit_rally(segs, links, cam, net_h=o.net_h, anchors=anchors, spin=spin_flags(len(segs)))
+        fit = _fit(segs, links, cam, net_h=o.net_h, anchors=anchors, spin=spin_flags(len(segs)))
         bad = _bad_flights(o, cam, segs, bounds, fit)
     # the serve: nobody touches it before it crosses, and it isn't blocked (rules.serve_faults)
     for _ in range(0 if o.fixed is not None or not rules_on() or not serve_rule_on() else len(bounds)):
@@ -842,13 +857,13 @@ def _solve_once(o: Obs, cam, hints, log):
         segs = [o.segment(a, b) for a, b in zip(bounds[:-1], bounds[1:])]
         links = _links(o, bounds, bounces)
         anchors = _anchors_fit(o, cam, segs, links, bounds, bounces)
-        fit = fit_rally(segs, links, cam, net_h=o.net_h, anchors=anchors, spin=spin_flags(len(segs)))
+        fit = _fit(segs, links, cam, net_h=o.net_h, anchors=anchors, spin=spin_flags(len(segs)))
         bad = _bad_flights(o, cam, segs, bounds, fit)
     # the rules must not break the picture: a rally whose fit has more badly fitting flights with
     # the rules' anchors than without them keeps the players' anchors only
     if bad and rules_on():
         anch_p = _anchors_fit(o, cam, segs, links, bounds, bounces, rules=False)
-        fit_p = fit_rally(segs, links, cam, net_h=o.net_h, anchors=anch_p, spin=spin_flags(len(segs)))
+        fit_p = _fit(segs, links, cam, net_h=o.net_h, anchors=anch_p, spin=spin_flags(len(segs)))
         bad_p = _bad_flights(o, cam, segs, bounds, fit_p)
         if len(bad_p) < len(bad):
             log(f"rally rules dropped here ({len(bad)} -> {len(bad_p)} badly fitting flights)")
