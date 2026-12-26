@@ -557,15 +557,25 @@ def fit_rally_chain(segs: list[Segment], links: list[Link], cam, sigma_px: float
     J = jac(theta)
     nfev = 2
     lam = 1e-3
+    nu = 2.0    # Nielsen (1999)'s damping update: a flat /3 per accept, *5 per reject (what this
+                # replaced) overshoots and backtracks repeatedly near convergence on a small/ill-
+                # conditioned rally - found by comparing fit_rally_chain's own iteration trace against
+                # scipy's trf on the same real rally (holdout1, K=14): both reached a similar cost, but
+                # this one took ~2x the evaluations, almost all in a 15-iteration accept/reject
+                # oscillation. Tying the update to the gain ratio (actual vs model-predicted cost
+                # drop) - standard in the Madsen/Nielsen/Tingleff LM tutorial - only shrinks lambda
+                # when a step earns it, and escalates faster on repeated rejects (nu doubling) instead
+                # of a fixed factor.
     status = 0
     for _ in range(max_iter):
         Jb = [J[:, c] for c in blocks]
         diag, offdiag, rhs = block_normal_equations(Jb, r)
         rhs = [-b for b in rhs]
-        damped = []
+        damped, ds = [], []
         for k in range(K):
             d = np.diag(diag[k]).copy()
             d[d <= 0] = 1.0
+            ds.append(d)
             damped.append(diag[k] + lam * np.diag(d))
         delta_blocks = block_tridiagonal_solve(damped, offdiag, rhs)
         delta = np.zeros(len(theta))
@@ -576,10 +586,14 @@ def fit_rally_chain(segs: list[Segment], links: list[Link], cam, sigma_px: float
         nfev += 1
         cost_new = float(r_new @ r_new) / 2
         step = float(np.linalg.norm(delta))
+        # the model's own predicted drop at this step - L(0) - L(delta) = 0.5 * delta.(lambda*D.delta + rhs)
+        predicted = 0.5 * sum(float(delta_blocks[k] @ (lam * ds[k] * delta_blocks[k] + rhs[k])) for k in range(K))
+        rho = (cost - cost_new) / predicted if predicted > 0 else (1.0 if cost_new < cost else -1.0)
         if cost_new < cost:
             improved = cost - cost_new
             theta, r, cost = theta_new, r_new, cost_new
-            lam = max(lam / 3, 1e-12)
+            lam = max(lam * max(1 / 3, 1 - (2 * rho - 1) ** 3), 1e-12)
+            nu = 2.0
             # only re-linearize (the expensive step) once a step is actually taken - a rejected
             # trial tries again from the same point, so the Jacobian there hasn't changed.
             if improved < 1e-8 * max(cost, 1.0) or step < 1e-8 * (np.linalg.norm(theta) + 1e-10):
@@ -588,7 +602,8 @@ def fit_rally_chain(segs: list[Segment], links: list[Link], cam, sigma_px: float
             J = jac(theta)
             nfev += 1
         else:
-            lam = min(lam * 5, 1e12)
+            lam = min(lam * nu, 1e12)
+            nu *= 2.0
             if lam >= 1e12:
                 status = 1
                 break
