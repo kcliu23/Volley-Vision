@@ -72,7 +72,15 @@ _CHAIN_MIN = int(os.environ.get("VV_CHAIN_MIN", "20"))
 
 
 def _fit(segs, links, cam, **kw):
-    return fit_rally_chain(segs, links, cam, **kw) if len(segs) >= _CHAIN_MIN else fit_rally(segs, links, cam, **kw)
+    # A single flight has no link at all - nothing for fit_rally_chain's block structure to
+    # exploit, so it only pays setup overhead for no benefit. Below VV_CHAIN_MIN this never
+    # matters (always true there already); it matters if VV_CHAIN_MIN is ever set very low or to
+    # 0, since the per-flight "drop bad points" recheck can call this hundreds of times per rally
+    # with len(segs)==1 each time (confirmed on holdout1: 843 fit_rally_chain calls, 67s, at
+    # VV_CHAIN_MIN=0 - most of them this trivial, single-flight case).
+    if len(segs) >= _CHAIN_MIN and len(segs) > 1:
+        return fit_rally_chain(segs, links, cam, **kw)
+    return fit_rally(segs, links, cam, **kw)
 
 
 def huber(r):
