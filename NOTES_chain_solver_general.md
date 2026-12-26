@@ -168,7 +168,36 @@ underdetermined problems specifically - a different, bigger problem than tonight
 "cut fit_rally_chain's per-call overhead"), and risks accuracy regressions if rushed. Not
 pursuing further tonight - flagging as the next real step for whoever continues this.
 
-Decision: stop lowering the gate at 20. It's the validated, safe stopping point - every clip
-below it is provably untouched (byte-identical code path), and it captures essentially all of
-tonight's win (1.38x of the 1.44x theoretical ceiling) without holdout1's regression. Full gate
+Decision (that night): stop lowering the gate at 20. Every clip below it is provably untouched,
+and it captures essentially all of that night's win without holdout1's regression. Full gate
 removal needs the LM-convergence investigation above, not another overhead pass.
+
+## Follow-up: the convergence investigation, and removing the gate for real
+
+Picked back up later. Compared fit_rally_chain's own iteration trace against scipy's trf on a
+real small rally (holdout1, K=14, captured via a monkeypatched spy during a real pipeline run):
+both landed near the same cost, but mine took ~2x the evaluations (60 vs 32), almost all of it a
+15-iteration accept/reject oscillation right near convergence - accept a tiny step, divide lambda
+by a flat /3 regardless of how good the step actually was, overshoot the next trial, reject,
+lambda climbs back up by a flat *5 per reject, repeat.
+
+Fixed: replaced the flat /3, *5 damping update with the standard Madsen/Nielsen/Tingleff
+Levenberg-Marquardt scheme - shrink lambda by the gain ratio (actual cost drop vs. the model's own
+predicted drop), escalate lambda faster on consecutive rejects (nu doubling) instead of a fixed
+factor. Same real K=14 case afterward: 39 evaluations (vs scipy's 32), now converging to the SAME
+basin scipy finds, not a different one. Full 14-clip battery at the (still gated) default:
+943.7s -> 570.4s, 1.65x overall (up from 1.38x pre-fix), every single clip improved or unchanged,
+no regressions, accuracy identical.
+
+That fix also closed the K=2-19 convergence gap that was the whole reason VV_CHAIN_MIN=0 failed
+before: re-tested gate=0 with the fix in place, and holdout1 (the clip that blew up to 78s, 5x
+slower, the first time gate=0 was tried) came back at 18.7s - within noise of its 16.7s baseline.
+Full battery at gate=0: 552.6s, actually *faster* than the gated default (570.4s), same accuracy
+(162/173 found, same single non-deterministic flip on test46 as every other config here - not a
+new issue). Removed the gate: VV_CHAIN_MIN now defaults to 0. The env var itself stays as an
+override (not deleted) in case some rally shape outside this 14-clip set still needs it, but
+nothing sets it anymore - fit_rally_chain is now just the default solver for any rally with 2+
+flights, same as fit_rally always was, just faster on the rallies that used to be slow.
+
+This is the actual answer to "a more general solution" - not a better-tuned threshold, but not
+needing a threshold at all.
