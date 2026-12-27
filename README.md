@@ -81,6 +81,11 @@ Results land in `output/<clip>/`:
 
 A 22-second clip takes a few minutes on an Apple-silicon Mac; most of it is pose estimation.
 
+**Browse results online**, instead of opening files locally: `python -m tools.publish_media`
+pushes a clip's video, 3D viewer, stats and touches to object storage for the hosted
+[gallery](gallery/) (a clip list plus a rally player: video and 3D view side by side, one
+transport bar for both, moments list, team stats).
+
 ## Labeling your own clips
 
 Labels improve accuracy and train the models. One command walks a clip through every step:
@@ -144,6 +149,8 @@ evaluation/     benchmarks and accuracy checks
 tests/          unit tests and the 3D accuracy gate
 training/       model fine-tuning notebooks
 data/           hand labels (ball, touches, rallies, player numbers) and court calibrations
+gallery/        Next.js clip browser + rally player, reading published results from object storage
+web/            standalone 3D viewer, same deployment path as gallery/
 ```
 
 ## Development
