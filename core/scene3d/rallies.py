@@ -29,6 +29,10 @@ START_RUN_S = 2.0              # s: ... and the 3D carries on from it this long 
 START_GAP_S = 1.0              # s: ... with no hole longer than this
 BACK_GAP_S = 2.5               # s: high flights this close before a rally's start belong to it
 END_GAP_S = 1.5                # s: the ball gone this long and back only low: the rally ended before the hole
+EXTEND_LAND_S = 2.0            # s: a given span (core.rally.pass_b) with no landing inside it: look this
+                               #   much further for one anyway, same test _rally_spans uses (test31: the
+                               #   learned finder cut the span 0.33 s before the ball's real, clean floor
+                               #   contact - "lost" instead of a landing, by a few tens of frames, not a hole)
 DEAD_LOW_M = 1.5               # m: the ball below this ...
 DEAD_LOW_S = 1.5               # s: ... for this long is dead (rolling, held), not in play
 REST_S = 5.0                   # s: the next rally starts no sooner than this after one ends (the ball
@@ -213,7 +217,15 @@ def _rally_spans(fr: dict, flights: list, touches: list, fps: float) -> list:
 def _given_spans(spans: list, fr: dict, flights: list, touches: list, fps: float) -> list:
     """_rally_spans' tuples for rallies found elsewhere (core.rally.pass_b, edges +- a window): the
     start moves to a serve touch within SERVE_SNAP_S; the landing is the first floor-low 3D point
-    after which the ball never goes back up UP_AFTER_M inside the rally."""
+    after which the ball never goes back up UP_AFTER_M inside the rally - looking a little past the
+    given span's own end too, in case the learned finder cut it just before the real contact."""
+    import bisect
+    keys = sorted(fr)
+
+    def zmax(a, b):
+        i, j = bisect.bisect_left(keys, a), bisect.bisect_right(keys, b)
+        return max((fr[keys[k]][2] for k in range(i, j)), default=-1.0)
+    look, after, extend = int(LAND_LOOK_S * fps), int(UP_AFTER_S * fps), int(EXTEND_LAND_S * fps)
     out = []
     for a, b in spans:
         sv = [t["frame"] for t in touches if t.get("kind") == "serve" and abs(t["frame"] - a) <= SERVE_SNAP_S * fps]
@@ -224,6 +236,15 @@ def _given_spans(spans: list, fr: dict, flights: list, touches: list, fps: float
             if fr[f][2] <= FLOOR_Z and top < UP_AFTER_M:
                 land_f = f
             top = max(top, fr[f][2])
+        if land_f is None:
+            k = bisect.bisect_right(keys, b)
+            prev = keys[k - 1] if k else b
+            while k < len(keys) and keys[k] - prev <= look and keys[k] - b <= extend:
+                g = keys[k]
+                if fr[g][2] <= FLOOR_Z and zmax(g - look, g) >= LAND_FROM_M and zmax(g + 1, g + after) < UP_AFTER_M:
+                    land_f = g
+                    break
+                prev, k = g, k + 1
         end = land_f if land_f is not None else (ks[-1] if ks else b)
         out.append((start, land_f, end, [G for G in flights if G["f1"] >= start and G["f0"] <= end], True))
     return out

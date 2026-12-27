@@ -54,6 +54,25 @@ def test_given_span_snaps_to_serve_and_finds_landing():
     assert (r[0].f0, r[0].f1, r[0].end, r[0].winner) == (100, 200, "in", -1)
 
 
+def test_given_span_lands_a_little_past_its_own_end():
+    """The learned finder (core.rally.pass_b) can cut a span a little before the ball's real floor
+    contact (test31: predicted end 20 frames early, "lost" instead of the clean landing right after)
+    - look a little further for one instead of taking the given end as final."""
+    pts = arc(100, 250, -10, 5)                                     # lands in on the far side at 250
+    T = [{"frame": 100, "kind": "serve", "side": -1}]
+    r = find_rallies(B(pts), T, spans=[(80, 230)])                  # given span ends 20 frames early
+    assert (r[0].f1, r[0].end, r[0].winner) == (250, "in", -1)
+
+
+def test_given_span_too_far_from_any_landing_stays_lost():
+    """The extension is bounded: a span cut far short of any real contact is still reported lost,
+    not stretched arbitrarily far looking for one."""
+    pts = arc(100, 250, -10, 5)
+    T = [{"frame": 100, "kind": "serve", "side": -1}]
+    r = find_rallies(B(pts), T, spans=[(80, 110)])                  # 140 frames short: past EXTEND_LAND_S
+    assert r[0].end == "lost"
+
+
 def test_impossibly_fast_serve_touch_starts_nothing():
     b = B(arc(0, 80, -10, -9, top=0.3, z0=1.5))                     # low ball: only a serve touch starts it
     T = [{"frame": 0, "kind": "serve", "side": -1}]
