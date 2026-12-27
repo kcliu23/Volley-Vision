@@ -315,76 +315,84 @@ def main():
     cv2.namedWindow(WIN, cv2.WINDOW_AUTOSIZE)
     cv2.setMouseCallback(WIN, on_mouse)
     prev_frame = cur
+    need_draw, last_draw_t = True, 0.0   # redraw only on real input (or 1x/s for the msg timeout
+                                          # and progress bar): imshow() every 30ms idle poll makes
+                                          # macOS recomposite + colour-convert the window that
+                                          # often, which is real, wasted, continuous CPU cost
     while True:
         if cur != prev_frame and state["sel"]:          # a new frame: keep the selection only if that piece is here
             here = {piece(p["id"], cur) for p in pose.get(str(cur), []) if p["id"] >= 0}
             if state["sel"][0] not in here:
                 state["sel"] = None
         prev_frame = cur
-        fp = fdir / f"{cur:05d}.jpg"
-        img = cv2.imread(str(fp)) if fp.exists() else None
-        if img is None:
-            img = np.zeros((int(H * scale), int(W * scale), 3), np.uint8)
-        canvas = np.zeros((img.shape[0] + TOP_H, img.shape[1], 3), np.uint8)
-        canvas[TOP_H:] = img
-        people = [p for p in pose.get(str(cur), []) if p["id"] >= 0]
-        clash = clashes(cur)
-        for p in people:
-            key = piece(p["id"], cur)
-            x1, y1, x2, y2 = (int(v * scale) for v in p["box"])
-            y1, y2 = y1 + TOP_H, y2 + TOP_H
-            v = names.get(key)
-            if v == "x":
-                col, label, th = (90, 90, 90), "x", 1
-            elif v is not None and v in clash:
-                col, label, th = (0, 0, 255), f"{v}! used twice", 2   # same number twice in this frame
-            elif v is not None:
-                col, label, th = (NEAR if v <= 6 else FAR), str(v), 1
+        people = [p for p in pose.get(str(cur), []) if p["id"] >= 0]   # needed below even without a redraw
+        if need_draw or time.time() - last_draw_t > 1.0:
+            fp = fdir / f"{cur:05d}.jpg"
+            img = cv2.imread(str(fp)) if fp.exists() else None
+            if img is None:
+                img = np.zeros((int(H * scale), int(W * scale), 3), np.uint8)
+            canvas = np.zeros((img.shape[0] + TOP_H, img.shape[1], 3), np.uint8)
+            canvas[TOP_H:] = img
+            clash = clashes(cur)
+            for p in people:
+                key = piece(p["id"], cur)
+                x1, y1, x2, y2 = (int(v * scale) for v in p["box"])
+                y1, y2 = y1 + TOP_H, y2 + TOP_H
+                v = names.get(key)
+                if v == "x":
+                    col, label, th = (90, 90, 90), "x", 1
+                elif v is not None and v in clash:
+                    col, label, th = (0, 0, 255), f"{v}! used twice", 2   # same number twice in this frame
+                elif v is not None:
+                    col, label, th = (NEAR if v <= 6 else FAR), str(v), 1
+                else:
+                    gs = guess(key, p["id"])
+                    col, label, th = (170, 170, 170), (f"?{gs}" if gs else "?"), 1
+                    if not on_court.get(p["id"], True):
+                        col, label = (70, 70, 70), "off?"
+                sel_here = state["sel"] == (key, p["id"])
+                if sel_here:
+                    col, th = (0, 255, 0), 1
+                mode = state["boxes"]
+                if mode == "full" or sel_here:
+                    cv2.rectangle(canvas, (x1, y1), (x2, y2), col, th)
+                elif mode == "corners":                         # just the corners: the player stays visible
+                    c = max(4, min(12, (x2 - x1) // 5))
+                    for (px, py, dx, dy) in ((x1, y1, 1, 1), (x2, y1, -1, 1), (x1, y2, 1, -1), (x2, y2, -1, -1)):
+                        cv2.line(canvas, (px, py), (px + dx * c, py), col, th)
+                        cv2.line(canvas, (px, py), (px, py + dy * c), col, th)
+                # the number, small, just above the head (a clash: white on a red tag, easy to spot)
+                ty = max(TOP_H + 12, y1 - 4)
+                if label.endswith("used twice"):
+                    (tw, tht), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
+                    cv2.rectangle(canvas, (x1 - 2, ty - tht - 4), (x1 + tw + 2, ty + 3), (0, 0, 220), -1)
+                    cv2.putText(canvas, label, (x1, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+                else:
+                    cv2.putText(canvas, label, (x1, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 3, cv2.LINE_AA)
+                    cv2.putText(canvas, label, (x1, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 1, cv2.LINE_AA)
+            if state.pop("recount", False) or time.time() - prog_t > 1.0:
+                prog, prog_t = progress(), time.time()
+            left = len(todo(cur))
+            top = (f"frame {cur}/{n - 1}   named: {prog:.0%} of on-court person-frames   "
+                   f"{left} to name here" + (f"   RED = number used twice: {sorted(clash)}" if clash else "") +
+                   "   1-6 near, 7-12 far   x not a player   r whole track   a guesses   n next   h boxes")
+            cv2.putText(canvas, top, (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+            sel = state["sel"]
+            msg = state["msg"]
+            if msg and time.time() < msg[2]:                    # feedback for the last action
+                cv2.putText(canvas, msg[0], (10, 52), cv2.FONT_HERSHEY_SIMPLEX, 0.55, msg[1], 1, cv2.LINE_AA)
             else:
-                gs = guess(key, p["id"])
-                col, label, th = (170, 170, 170), (f"?{gs}" if gs else "?"), 1
-                if not on_court.get(p["id"], True):
-                    col, label = (70, 70, 70), "off?"
-            sel_here = state["sel"] == (key, p["id"])
-            if sel_here:
-                col, th = (0, 255, 0), 1
-            mode = state["boxes"]
-            if mode == "full" or sel_here:
-                cv2.rectangle(canvas, (x1, y1), (x2, y2), col, th)
-            elif mode == "corners":                         # just the corners: the player stays visible
-                c = max(4, min(12, (x2 - x1) // 5))
-                for (px, py, dx, dy) in ((x1, y1, 1, 1), (x2, y1, -1, 1), (x1, y2, 1, -1), (x2, y2, -1, -1)):
-                    cv2.line(canvas, (px, py), (px + dx * c, py), col, th)
-                    cv2.line(canvas, (px, py), (px, py + dy * c), col, th)
-            # the number, small, just above the head (a clash: white on a red tag, easy to spot)
-            ty = max(TOP_H + 12, y1 - 4)
-            if label.endswith("used twice"):
-                (tw, tht), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
-                cv2.rectangle(canvas, (x1 - 2, ty - tht - 4), (x1 + tw + 2, ty + 3), (0, 0, 220), -1)
-                cv2.putText(canvas, label, (x1, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
-            else:
-                cv2.putText(canvas, label, (x1, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 3, cv2.LINE_AA)
-                cv2.putText(canvas, label, (x1, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 1, cv2.LINE_AA)
-        if state.pop("recount", False) or time.time() - prog_t > 1.0:
-            prog, prog_t = progress(), time.time()
-        left = len(todo(cur))
-        top = (f"frame {cur}/{n - 1}   named: {prog:.0%} of on-court person-frames   "
-               f"{left} to name here" + (f"   RED = number used twice: {sorted(clash)}" if clash else "") +
-               "   1-6 near, 7-12 far   x not a player   r whole track   a guesses   n next   h boxes")
-        cv2.putText(canvas, top, (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
-        sel = state["sel"]
-        msg = state["msg"]
-        if msg and time.time() < msg[2]:                    # feedback for the last action
-            cv2.putText(canvas, msg[0], (10, 52), cv2.FONT_HERSHEY_SIMPLEX, 0.55, msg[1], 1, cv2.LINE_AA)
-        else:
-            cv2.putText(canvas, (f"track {sel[1]}: {track_story(sel[1])}   - press a number here: it holds from this frame to the next mark   z undo"
-                                 if sel else "click a player's box to select it   z undo"),
-                        (10, 52), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (180, 180, 180), 1, cv2.LINE_AA)
-        cv2.imshow(WIN, canvas)
+                cv2.putText(canvas, (f"track {sel[1]}: {track_story(sel[1])}   - press a number here: it holds from this frame to the next mark   z undo"
+                                     if sel else "click a player's box to select it   z undo"),
+                            (10, 52), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (180, 180, 180), 1, cv2.LINE_AA)
+            cv2.imshow(WIN, canvas)
+            last_draw_t = time.time()
+        need_draw = False
 
         raw = cv2.waitKeyEx(30)
         key = raw & 0xFF if raw != -1 else 255
         if raw != -1 or state["click"] is not None:      # a log of every key and click, to debug the tool
+            need_draw = True
             try:
                 with open(OUT_DIR / f"{stem}.log", "a") as lf:
                     lf.write(json.dumps({"t": round(time.time(), 2), "pid": __import__("os").getpid(), "frame": cur,
