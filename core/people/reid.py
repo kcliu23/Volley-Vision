@@ -39,6 +39,10 @@ LOOK_MAX = 0.45        # look distance above this: not the same person (colour B
 TUNED_GAP_S = float("inf")   # with the fine-tuned look model (models/lmbn_volley.pt): no time limit,
 TUNED_LOOK_MAX = 0.25        # a stricter look match, and hand-offs sharing up to 3 frames
 TUNED_OVERLAP_F = 3          # [fit on full_rally_test; 0.3 / 60 s still 33 names, so not knife-edge]
+TUNED_MIN_FRAMES = 20        # tracklets shorter than this skip the tuned model and use the colour
+                             # histogram alone: the pose tracker's far-court zoom pass (tools.pose)
+                             # fragments into many pieces this short (holdout1: 37 of 68), each paying
+                             # a full whole-body forward pass for tracking noise, not a real player
 COURT = (9.0 + 1.5, 4.5 + 1.5)
 
 
@@ -118,6 +122,8 @@ def _looks(T, video, per_track: int = 10):
             if tuned:                                      # the fine-tuned model looks at the whole body
                 B = []
                 for tid, _ in W:
+                    if len(T[tid]["frames"]) < TUNED_MIN_FRAMES:   # too short to be worth a model pass
+                        continue
                     x1, y1, x2, y2 = body[(f, tid)]
                     x1, y1, x2, y2 = max(0, x1), max(0, y1), min(W_, x2), min(H_, y2)
                     if x2 - x1 >= 2 and y2 - y1 >= 2:
@@ -232,7 +238,7 @@ def build_ids_cached(pose_frames: dict, pose_key: str, video: str, cam_path, fps
     On a full game the looks alone (every frame read) take many minutes."""
     from core.common.safe_io import file_key, save_json
     from core.geometry.camera import Camera
-    key = f"v2:{pose_key}:{file_key(cam_path)}"           # bump v2 when build_ids changes its answer
+    key = f"v3:{pose_key}:{file_key(cam_path)}"           # bump v3 when build_ids changes its answer
     try:
         old = json.load(open(cache))
     except (OSError, ValueError):                         # none yet, or damaged: redo it

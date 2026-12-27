@@ -68,6 +68,38 @@ def test_cache_reused_until_the_camera_changes(tmp_path, monkeypatch):
     assert len(calls) == 3
 
 
+def test_tiny_tracklets_skip_the_tuned_model_but_keep_their_colours(monkeypatch):
+    import cv2
+
+    import core.people.reid as reid
+    import core.people.reid_model as reid_model
+
+    def tracklet(n):
+        box = (10, 10, 30, 30)
+        return {"frames": list(range(n)), "boxes": [(f, box) for f in range(n)], "bodies": [box] * n}
+
+    T = {1: tracklet(5), 2: tracklet(reid.TUNED_MIN_FRAMES + 1)}   # 1: too short, 2: long enough
+
+    class FakeCapture:
+        def __init__(self, *a):
+            pass
+
+        def set(self, *a):
+            pass
+
+        def read(self):
+            return True, np.full((50, 50, 3), 128, np.uint8)
+
+    monkeypatch.setattr(cv2, "VideoCapture", FakeCapture)
+    calls = []
+    monkeypatch.setattr(reid_model, "load_volley_embedder",
+                         lambda: (lambda img, boxes: calls.append(len(boxes)) or np.ones((len(boxes), 4), np.float32)))
+    looks, emb, tuned = reid._looks(T, "no-video.mov")
+    assert tuned
+    assert 1 not in emb and 2 in emb          # the short tracklet paid no model pass ...
+    assert 1 in looks and 2 in looks          # ... but both kept their colour histogram
+
+
 def test_tuned_looks_join_a_hand_off_and_across_dead_time(monkeypatch):
     import core.people.reid as reid
     pf = frames({1: (0, 60, -6.0, 1.0, -5.0, 1.0),
