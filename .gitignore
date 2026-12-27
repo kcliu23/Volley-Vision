@@ -4,6 +4,7 @@ training/runs/
 
 # Pipeline outputs
 output/
+web/
 
 # Raw footage & model weights
 videos/

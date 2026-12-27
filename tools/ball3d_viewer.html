@@ -86,6 +86,15 @@ tbody tr.on { background: rgba(34, 211, 238, .10); box-shadow: inset 2px 0 0 var
 .notes { color: var(--muted); font-size: .86rem; max-width: 76ch; display: grid; gap: 6px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media (max-width: 560px) { .hud .h { font-size: 1.8rem; } .stage { aspect-ratio: 4 / 3; } .hint { display: none; } }
+/* embedded in the gallery: its own header/moments/readout replace these, and its moments
+   list - not this page's own play button - is how you jump to a touch. .wrap's max-width and
+   .stage's aspect-ratio exist for the standalone page's document-width reading measure; in the
+   gallery's own fullscreen the iframe can be the whole (wide, tall) screen, so both get lifted -
+   otherwise the canvas stays a small 1180px/16:9 box with the rest of the screen blank. */
+body.embedded { padding: 10px; }
+body.embedded header, body.embedded .transport, body.embedded .sheet, body.embedded .notes { display: none; }
+body.embedded .wrap { display: flex; flex-direction: column; gap: 8px; max-width: none; height: calc(100vh - 20px); }
+body.embedded .stage { flex: 1 1 auto; min-height: 0; aspect-ratio: auto; max-height: none; }
 </style>
 
 <div class="wrap">
@@ -137,6 +146,9 @@ tbody tr.on { background: rgba(34, 211, 238, .10); box-shadow: inset 2px 0 0 var
 const D = /*__DATA__*/null;
 (function () {
   if (!window.THREE || !D) { document.getElementById("hint").textContent = "The 3D library didn't load."; return; }
+  // embedded in the gallery's rally player (an iframe): its header/moments list/readout take
+  // over for ours, so hide the parts that would otherwise double up or collide with them.
+  if (window.top !== window.self) document.body.classList.add("embedded");
   THREE.Object3D.DefaultUp.set(0, 0, 1);
   const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const stage = document.getElementById("stage"), cv = document.getElementById("cv");
@@ -260,10 +272,21 @@ const D = /*__DATA__*/null;
     tr.addEventListener("click", go); tr.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     rows.appendChild(tr);
   });
-  let frame = D.frames.length ? D.frames[0][0] : 0, playing = false, last = performance.now();
+  const qFrame = +new URLSearchParams(location.search).get("frame");   // ?frame=N: open on a specific rally
+  let frame = qFrame > 0 ? qFrame : (D.frames.length ? D.frames[0][0] : 0), playing = false, last = performance.now();
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   playBtn.addEventListener("click", () => { playing = !playing; playBtn.textContent = playing ? "Pause" : "Play"; last = performance.now(); });
   scrub.addEventListener("input", () => { frame = +scrub.value; playing = false; playBtn.textContent = "Play"; });
+  // let an embedding page (gallery's rally player) drive us with its own shared transport bar,
+  // since ours is hidden when embedded (see the "embedded" block above)
+  addEventListener("message", (e) => {
+    if (!e.data) return;
+    if (e.data.type === "vv3d-seek") { frame = Math.max(0, +e.data.frame || 0); playing = false; playBtn.textContent = "Play"; }
+    if (e.data.type === "vv3d-toggle-play") { playing = !playing; last = performance.now(); playBtn.textContent = playing ? "Pause" : "Play"; }
+    if (e.data.type === "vv3d-step") { frame = Math.max(0, Math.min(n - 1, Math.floor(frame) + (+e.data.delta || 0))); playing = false; playBtn.textContent = "Play"; }
+    if (e.data.type === "vv3d-speed") { document.getElementById("speed").value = String(e.data.rate); }
+  });
+  let lastPosted = -1;
   const speedSel = document.getElementById("speed"), allBox = document.getElementById("all");
   addEventListener("keydown", e => {
     if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
@@ -283,10 +306,11 @@ const D = /*__DATA__*/null;
 
   function tick(now) {
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
-    if (playing) { frame += dt * D.fps * +speedSel.value; if (frame >= n - 1) { frame = n - 1; playing = false; playBtn.textContent = "Play"; } }
+    if (playing) { frame += dt * D.fps * +speedSel.value; if (frame >= n - 1) { frame = D.frames.length ? D.frames[0][0] : 0; } }
     const f = Math.floor(frame); scrub.value = String(f);
     const r = byF.get(f);
     ff.textContent = `FRAME ${f} · ${(f / D.fps).toFixed(2)} s`;
+    if (f !== lastPosted) { lastPosted = f; parent.postMessage({ type: "vv3d-frame", frame: f, playing }, "*"); }
     if (r) {
       const p = new THREE.Vector3(r[1], r[2], r[3]);
       ball.visible = trail.visible = true;
