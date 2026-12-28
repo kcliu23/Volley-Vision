@@ -55,8 +55,10 @@ export default function RallyPlayer({ stem, fps, videoUrl, viewerUrl, rallies, t
   }
 
   function jumpToNextMoment() {
-    const next = rallyTouchesRef.current.find((t) => t.frame > currentFrameRef.current);
-    if (next) seekToTouch(next);
+    const touches = rallyTouchesRef.current;
+    if (!touches.length) return;
+    const next = touches.find((t) => t.frame > currentFrameRef.current) || touches[0];
+    seekToTouch(next);
   }
 
   function jumpSeconds(deltaSec) {
