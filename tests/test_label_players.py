@@ -150,6 +150,18 @@ def scenario_pose_rerun():
     return tot > 0 and agree / tot > 0.98, f"{agree}/{tot} saved boxes keep their number ({report})"
 
 
+def scenario_bulk_accept():
+    """A (shift+a) takes every guess in the whole clip, not just the current frame - and never
+    overwrites a piece someone already named by hand."""
+    base = json.load(open(f"data/player_ids/{CLIP}.json"))
+    hand_named = next(iter(base["pieces"]))               # a piece already named for real
+    hand_value = base["pieces"][hand_named]
+    out, _ = run([("key", ord("A"))], base)
+    same = out["pieces"].get(hand_named) == hand_value
+    grew = len(out["pieces"]) >= len(base["pieces"])
+    return same and grew, f"hand-named piece kept its value: {same}; pieces before {len(base['pieces'])} after {len(out['pieces'])}"
+
+
 def scenario_second_window():
     """Another window (or an iCloud sync) writes the file mid-session: its save is kept, and this
     window's later changes go to .conflicts/ instead of erasing it."""
@@ -164,11 +176,21 @@ def scenario_second_window():
     return ok, f"file: {out.get('pieces')}, conflict copies (piece 8): {checks[1]}"
 
 
-pytestmark = [pytest.mark.data, pytest.mark.slow]   # replays the real video: ~2 min
+@pytest.mark.data
+def test_frame_cache_tolerates_a_few_percent_overcount():
+    """test74's container reports more frames than actually decode (866 vs 854 real) - the cached
+    854 jpgs must still count as done, not trigger a full, slow re-decode every single time."""
+    d, n = T.frame_cache(VIDEO, CLIP, SCALE)
+    assert n == 854
+    jpgs = sorted(d.glob("*.jpg"))
+    assert len(jpgs) == 854
 
 
+@pytest.mark.data
+@pytest.mark.slow                                   # replays the real video: ~2 min
 @pytest.mark.parametrize("scenario", [scenario_swap, scenario_plain_fix, scenario_undo, scenario_autosave,
-                                      scenario_damaged_file, scenario_pose_rerun, scenario_second_window], ids=lambda f: f.__name__[9:])
+                                      scenario_damaged_file, scenario_pose_rerun, scenario_bulk_accept,
+                                      scenario_second_window], ids=lambda f: f.__name__[9:])
 def test_scenario(scenario):
     ok, msg = scenario()
     assert ok, msg
@@ -178,7 +200,7 @@ if __name__ == "__main__":
     fails = 0
     for name, fn in [("swap", scenario_swap), ("plain fix", scenario_plain_fix), ("undo", scenario_undo),
                      ("autosave", scenario_autosave), ("damaged file", scenario_damaged_file), ("pose re-run", scenario_pose_rerun),
-                     ("second window", scenario_second_window)]:
+                     ("bulk accept", scenario_bulk_accept), ("second window", scenario_second_window)]:
         ok, msg = fn()
         fails += not ok
         print(f"{'PASS' if ok else 'FAIL'}  {name:12s} {msg}")

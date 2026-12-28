@@ -24,13 +24,17 @@ The track's marks show at the top while it's selected.
     x              not a player (bench, referee, spectator, someone walking by)
     u              un-named (from this mark to the next)
     r              the whole track = the name shown on this box (removes its other marks)
+    space          accept the "?n" guess shown on this box (same as pressing the number yourself)
   z                undo the last change (up to 50)
   g                after renaming someone: also rename their other tracks that still carry the old
                    number (the tracker often splits one person into several tracks)
   a                take every "?n" guess shown in this frame
+  A (shift+a)      take every "?n" guess in the WHOLE clip at once
   h                boxes: thin full boxes (default) -> corners only -> numbers only
   n / Tab          jump to the next frame with an un-named person on court, or a number used twice
                    (red "7!" boxes: one of the two is wrong - click it and press the right key)
+  N (shift+n)      jump to the start of the biggest still-un-named piece (clears the most frames
+                   per click - useful on a long rally with many short tracker pieces)
   -> / ]   <- / [  0.5 s forward / back          . ,  one frame forward / back
   Enter / q        everything is saved as you go (data/player_ids/<clip>.json, after every change);
                    the labels as they were each time you opened the clip: .backups/<clip>.backup-<time>.json (last 5)
@@ -156,8 +160,8 @@ def frame_cache(video: str, stem: str, scale: float):
     import cv2
     d = paths.cache_dir(stem) / "label_frames"
     cap = cv2.VideoCapture(video)
-    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))          # the container's count: can be a few too many
-    done = d.exists() and len(list(d.glob("*.jpg"))) >= n - 5
+    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))          # the container's count: can be a couple % too many
+    done = d.exists() and len(list(d.glob("*.jpg"))) >= n - max(5, n // 50)
     if done:
         n = len(list(d.glob("*.jpg")))                  # the frames that really decoded
     else:
@@ -246,6 +250,23 @@ def main():
                 return v
         return None
 
+    def accept_guesses(frame_range) -> int:
+        """Name every still-unnamed piece seen in `frame_range` with its re-ID guess, if any.
+        A piece spans many frames, so one accept can resolve a piece's whole range at once -
+        this is what lets `A` clear most of a clip in one key press."""
+        took = 0
+        for f in frame_range:
+            for p in pose.get(str(f), []):
+                if p["id"] < 0:
+                    continue
+                k0 = piece(p["id"], f)
+                if k0 not in names:
+                    gs = guess(k0, p["id"])
+                    if gs:
+                        names[k0] = gs
+                        took += 1
+        return took
+
     def todo(f: int) -> list:
         return [p for p in pose.get(str(f), []) if p["id"] >= 0 and piece(p["id"], f) not in names
                 and on_court.get(p["id"], True)]
@@ -268,6 +289,24 @@ def main():
                     if ix < 0.6 * max(small, 1.0):
                         out.add(v)
         return out
+
+    def biggest_unnamed():
+        """The still-unnamed piece covering the most on-court frames, and its first frame -
+        naming it clears the most ground per click, which is where N jumps."""
+        sizes, first = {}, {}
+        for tid, fs in track_frames.items():
+            if not on_court.get(tid, True):
+                continue
+            for f in fs:
+                k0 = piece(tid, f)
+                if k0 in names:
+                    continue
+                sizes[k0] = sizes.get(k0, 0) + 1
+                first[k0] = min(first.get(k0, f), f)
+        if not sizes:
+            return None
+        k0 = max(sizes, key=sizes.get)
+        return k0, first[k0], sizes[k0]
 
     def progress():
         tot = done = 0
@@ -334,10 +373,13 @@ def main():
             canvas = np.zeros((img.shape[0] + TOP_H, img.shape[1], 3), np.uint8)
             canvas[TOP_H:] = img
             clash = clashes(cur)
+            sel_box = None                                    # the selected box's canvas coords, for the zoom crop below
             for p in people:
                 key = piece(p["id"], cur)
                 x1, y1, x2, y2 = (int(v * scale) for v in p["box"])
                 y1, y2 = y1 + TOP_H, y2 + TOP_H
+                if state["sel"] == (key, p["id"]):
+                    sel_box = (x1, y1, x2, y2)
                 v = names.get(key)
                 if v == "x":
                     col, label, th = (90, 90, 90), "x", 1
@@ -370,12 +412,24 @@ def main():
                 else:
                     cv2.putText(canvas, label, (x1, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 3, cv2.LINE_AA)
                     cv2.putText(canvas, label, (x1, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 1, cv2.LINE_AA)
+            if sel_box is not None:                           # a bigger look at the selected box: small far-side
+                bx1, by1, bx2, by2 = sel_box                  # players are easy to mix up at native size
+                crop = canvas[by1:by2, bx1:bx2]
+                ch, cw = crop.shape[:2]
+                if ch > 0 and cw > 0:
+                    fit = min(6.0, 260 / ch, 260 / cw)
+                    zh, zw = max(1, int(ch * fit)), max(1, int(cw * fit))
+                    zoomed = cv2.resize(crop, (zw, zh), interpolation=cv2.INTER_NEAREST)
+                    zx, zy = canvas.shape[1] - zw - 10, TOP_H + 10
+                    canvas[zy:zy + zh, zx:zx + zw] = zoomed
+                    cv2.rectangle(canvas, (zx - 2, zy - 2), (zx + zw + 2, zy + zh + 2), (0, 255, 0), 2)
             if state.pop("recount", False) or time.time() - prog_t > 1.0:
                 prog, prog_t = progress(), time.time()
             left = len(todo(cur))
             top = (f"frame {cur}/{n - 1}   named: {prog:.0%} of on-court person-frames   "
                    f"{left} to name here" + (f"   RED = number used twice: {sorted(clash)}" if clash else "") +
-                   "   1-6 near, 7-12 far   x not a player   r whole track   a guesses   n next   h boxes")
+                   "   1-6 near, 7-12 far   x not a player   r whole track   a guesses (A: whole clip)   "
+                   "space accept guess   n next (N: biggest piece)   h boxes")
             cv2.putText(canvas, top, (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
             sel = state["sel"]
             msg = state["msg"]
@@ -453,12 +507,25 @@ def main():
                 t_, c_ = len(todo(cur)), sorted(clashes(cur))
                 why = ", ".join(([f"{t_} un-named (grey ?)"] if t_ else []) + ([f"number {c_} used twice (red !)"] if c_ else []))
                 say(("back at the start: " if wrapped else "") + f"frame {cur} needs: {why}", (200, 230, 255), 5)
+        elif key == ord("N"):
+            big = biggest_unnamed()
+            if big is None:
+                say("Done: every on-court person is named.", (120, 255, 120), 5)
+            else:
+                k0, f0, size = big
+                cur = f0
+                state["sel"] = None
+                say(f"biggest piece left: {size} frames - jumped to its first one", (200, 230, 255), 5)
         elif (key in KEYS or key in (ord("x"), ord("u"), ord("k"), ord("r"))) and not state["sel"]:
             say("click a player's box first, then the key", (120, 200, 255))
-        elif key in KEYS or key in (ord("x"), ord("u")):
+        elif key == ord(" ") and not state["sel"]:
+            say("click a player's box first, then space to accept its guess", (120, 200, 255))
+        elif key == ord(" ") and guess(*state["sel"]) is None:
+            say("no guess for this piece - press a number instead", (120, 200, 255))
+        elif key in KEYS or key in (ord("x"), ord("u")) or key == ord(" "):
             remember()
             k0, tid = state["sel"]
-            v = KEYS.get(key, "x" if key == ord("x") else None)
+            v = guess(k0, tid) if key == ord(" ") else KEYS.get(key, "x" if key == ord("x") else None)
             r = mark(names, cuts, named_at, tid, cur, v, track_frames.get(tid, ()))
             state["sel"] = (r["key"], tid)
             changed = True
@@ -532,17 +599,16 @@ def main():
             state["boxes"] = {"full": "corners", "corners": "off", "off": "full"}[state["boxes"]]
         elif key == ord("a"):
             remember()
-            took = 0
-            for p in people:
-                k0 = piece(p["id"], cur)
-                if k0 not in names:
-                    gs = guess(k0, p["id"])
-                    if gs:
-                        names[k0] = gs
-                        changed = True
-                        took += 1
+            took = accept_guesses([cur])
+            changed = changed or took > 0
             say(f"took {took} guess{'es' if took != 1 else ''}   z undo" if took else "no guesses in this frame",
                 (200, 255, 200) if took else (120, 200, 255))
+        elif key == ord("A"):
+            remember()
+            took = accept_guesses(range(n))
+            changed = changed or took > 0
+            say(f"took {took} guess{'es' if took != 1 else ''} across the whole clip   z undo" if took
+                else "no guesses anywhere in the clip", (200, 255, 200) if took else (120, 200, 255))
         elif key in (13, 10):
             save(out, stem, pj, names, cuts, pose, piece, named_at=named_at, pose_key=pose_key)
             say(f"Saved {len(names)} named pieces  ->  {out.path}", (120, 255, 120))
