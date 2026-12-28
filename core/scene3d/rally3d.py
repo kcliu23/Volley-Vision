@@ -890,7 +890,7 @@ def _solve_once(o: Obs, cam, hints, log):
         nsegs = [o.segment(a, b) for a, b in zip(nb[:-1], nb[1:])]
         nlinks = _links(o, nb, bounces)
         nanch = _anchors_fit(o, cam, nsegs, nlinks, nb, bounces)
-        nfit = fit_rally(nsegs, nlinks, cam, net_h=o.net_h, anchors=nanch, spin=spin_flags(len(nsegs)))
+        nfit = _fit(nsegs, nlinks, cam, net_h=o.net_h, anchors=nanch, spin=spin_flags(len(nsegs)))
         e = np.hypot(*(cam.project(nfit.at(j, nsegs[j].t)) - nsegs[j].uv).T)
         ok = ~o.edge[nb[j]:nb[j + 1]]
         if float(np.median(e[ok] if ok.sum() >= 3 else e)) > max(8.0, 3 * o.sigma):
