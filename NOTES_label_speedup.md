@@ -67,10 +67,22 @@ same path:
 Review `958cebc`'s diff (`tools/label_players.py`, `tests/test_label_players.py`, small), try `A`,
 `N`, and space on a real clip, `git merge --ff-only night/2026-12-28-label-speedup` into main.
 
-**If continuing the speedup work**: the next real lever, not started tonight, is jersey-number
-OCR as an independent signal alongside re-ID appearance matching - untested whether jersey numbers
-are even legible at the resolution/distance this footage is shot at, especially for the exact
-far-side-small-box cases that are already the worst offenders for manual error. Worth a quick
-feasibility check (crop a dozen real far-side boxes, see if a number is readable by eye in the
-crop at all) before investing in an OCR pipeline - if the numbers aren't visible, this whole
-direction is a dead end and the real fix for those cases is better camera framing, not software.
+**Jersey-number OCR: checked, it's a dead end - don't pursue it.** Pulled the smallest and a
+median-size far-side box from `test74` at full native resolution (not the downscaled label cache)
+and looked at them directly (`/tmp/vv_jersey_check/frame548.png`, `frame44.png` - not saved to the
+repo, scratch only). This is casual/pickup play: plain T-shirts and all-black outfits, no team
+jerseys, no numbers printed anywhere on either player. There's no number to OCR regardless of
+resolution - this isn't a legibility problem to solve with a better crop or a bigger model, the
+signal simply doesn't exist in this footage. If this ever becomes real for organized-league
+footage with actual numbered jerseys, worth revisiting then, but not for the clips this project
+has today.
+
+**If continuing the speedup work**: with the jersey-OCR branch closed off, the next lever is
+reducing the raw number of un-named pieces a long rally produces in the first place - i.e. the
+far-court tracklet fragmentation documented in [[reid-tracklet-fragmentation]]. That memory
+explicitly says not to reopen it without a concrete wrong-label case, which still holds - but it's
+worth noting the calculus has shifted a little: that note was about `reid.py`'s own compute time,
+not human labeling time, and fewer, longer-lived tracklets would mean fewer manual decisions
+regardless of whether today's grouping is already "correct." Don't start this without the user's
+go-ahead - it's real surgery on the pose tracker, a bigger validation surface than tonight's tool-
+only changes, and the memory's existing caution is still the right default.
