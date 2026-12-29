@@ -70,3 +70,33 @@ clean, concrete demonstration that the ambiguity is real, not a surface bug.
   `rule_rallies` fix; numbers above are from the corrected tool.
 - The attempted `_given_spans` fix: full re-run of the 37-clip battery caught the 3 regressions
   before anything was committed - exactly the discipline [[validation-discipline]] asks for.
+
+## Dead-signal idea checked and ruled out (no code changed)
+
+Plan: use pass_b's own per-window P(in play) to decide when `_given_spans`'s extension search
+should give up, instead of physics-floor-contact alone. Checked the raw probabilities before
+writing any code (frame = window start, `w` = `pass_b.WINDOW_S` frames):
+
+- `test33` (should stop extending at the real dead mark, 528): P stays ~1.0 through frame 493,
+  crashes to 0.06 at frame 522 - 6 frames from the real mark. This part of the idea works well.
+- `test44` (should keep extending to 197, past two real touches at 92 and 172): P is already
+  *below 0.5* at frame 90 (0.33) and stays low (0.32-0.44) through frame 150, i.e. during real,
+  verified play. The model's own confidence is simply wrong here, not just noisy at the edge.
+
+That second result kills the approach, and for a structural reason, not bad luck: the span
+`_given_spans` is extending *from* is itself the point where this exact probability signal
+crossed below 0.5 (that's how `pass_b.to_rallies` built the span in the first place). Checking the
+same signal again right after that point is closest to asking the model to contradict a decision
+it just made from the same inputs - it essentially never will. The cases where extension matters
+are exactly the cases where the learned signal and the physical reality disagree, so the learned
+signal can't be the tiebreaker for them. Spent no further implementation time on this path.
+
+**Falling to the plan's step 5 fallback**: this needs a new, independent source of information -
+not a recombination of what pass_b already computes. The two real options are still a pose-based
+"someone's holding/carrying the ball" feature (independent of the ball-trajectory signal that's
+already been consulted and found wanting at this exact spot) or a new `tools.review` label marking
+where play truly ends vs. where the ball is merely still visible, so a model can be trained on the
+distinction directly. Either is a real feature-building effort (new labels or new pose logic, then
+retraining and validating pass_b itself) - not a same-night fix, and worth a product call on
+whether it's worth the labeling effort before writing code. Flagging for that decision rather than
+guessing at an architecture for it unasked.
