@@ -52,10 +52,14 @@ def load(stem: str, output: str) -> dict | None:
 
 
 def rule_rallies(stem: str, dirs: list[str]) -> list[tuple[int, int]] | None:
+    """The rule's own spans (core.rally.pass_b off), computed fresh from each dir's ball3d/touches -
+    rallies.json there is usually the shipped (learned) result, not the rule's, so reading it
+    as-is would silently compare the shipped model against itself whenever --rules is left out."""
+    from tools.ball3d_run import rally_rows
     for d in dirs:
-        p = Path(d) / stem / "rallies.json"
-        if p.exists():
-            return [(r["f0"], r["f1"]) for r in json.load(open(p))["rallies"]]
+        p = Path(d) / stem
+        if (p / "ball3d.json").exists() and (p / "touches.json").exists():
+            return [(r["f0"], r["f1"]) for r in rally_rows(p, "", stem, rule=True)]
     return None
 
 
