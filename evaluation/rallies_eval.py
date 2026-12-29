@@ -52,10 +52,17 @@ def runs(frames: list[int]) -> list[int]:
 
 
 def truth_rallies(contacts: dict) -> list[tuple[int, int | None]]:
-    """Your rallies: (serve, rally over), rally over None when you haven't marked it (yet)."""
+    """Your rallies: (serve, rally over), rally over None when you haven't marked it (yet). A clip
+    that starts mid-rally (no serve before its first "dead", but other marks before it: the rally
+    was already going) counts frame 0 as that rally's start - same rule as evaluation.inplay."""
     C = {int(k): v for k, v in contacts.items()}
     serves = runs([f for f, v in C.items() if v == "serve"])
     deads = runs([f for f, v in C.items() if v == "dead"])
+    first_end = min(deads) if deads else None
+    mid = (first_end is not None and (not serves or first_end < serves[0])
+           and any(v not in ("serve", "dead") and f < first_end for f, v in C.items()))
+    if mid:
+        serves = [0] + serves
     out = []
     for i, s in enumerate(serves):
         nxt = serves[i + 1] if i + 1 < len(serves) else float("inf")

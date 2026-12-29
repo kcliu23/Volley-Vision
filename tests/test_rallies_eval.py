@@ -6,6 +6,12 @@ def test_truth_rallies_joins_serve_runs_and_leaves_open_rally():
     assert truth_rallies(C) == [(100, 300), (500, None)]
 
 
+def test_truth_rallies_clip_that_starts_mid_rally_counts_frame_0_as_the_start():
+    """test44: set, hit, dead - no serve, same rule as evaluation.inplay."""
+    assert truth_rallies({"94": "set", "171": "hit", "211": "dead"}) == [(0, 211)]
+    assert truth_rallies({"60": "dead"}) == []                 # a dead alone isn't a rally
+
+
 def test_checked_span_stops_at_last_closed_rally():
     truth = [(100, 300), (500, None)]
     assert checked_span(truth, [], fps=10, n=10_000) == (70, 330)        # 3 s pad, open rally not in it

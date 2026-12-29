@@ -24,7 +24,11 @@ from evaluation.rallies_eval import END_TOL_S, START_TOL_F, checked_span, edge_h
 
 def load(stem: str, output: str) -> dict | None:
     V = json.load(open(paths.verified(stem)))
-    truth = truth_rallies(V.get("contacts") or {})
+    contacts = V.get("contacts") or {}
+    truth = truth_rallies(contacts)
+    unseen = set(V.get("unseen") or [])
+    if truth and truth[0][0] == 0 and contacts.get("0") != "serve":   # mid-rally start: no real serve to time
+        unseen.add(0)
     rej = [int(k) for k, x in (V.get("not_rally") or {}).items() if x in ("serve", "dead")]   # not touch guesses
     fps, n = float(V.get("fps") or 60.0), int(V["n"])
     span = checked_span(truth, rej, fps, n)
@@ -47,7 +51,7 @@ def load(stem: str, output: str) -> dict | None:
     a, b = span
     rows = np.arange(len(X))
     keep = (rows * w >= a) & ((rows + 1) * w - 1 <= b)                 # windows inside the checked part
-    return {"stem": stem, "unseen": set(V.get("unseen") or []), "X": X, "y": y, "keep": keep, "names": names, "fps": fps, "n": n,
+    return {"stem": stem, "unseen": unseen, "X": X, "y": y, "keep": keep, "names": names, "fps": fps, "n": n,
             "truth": truth, "rej": rej, "span": span}
 
 

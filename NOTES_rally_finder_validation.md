@@ -100,3 +100,44 @@ distinction directly. Either is a real feature-building effort (new labels or ne
 retraining and validating pass_b itself) - not a same-night fix, and worth a product call on
 whether it's worth the labeling effort before writing code. Flagging for that decision rather than
 guessing at an architecture for it unasked.
+
+**Correction (same night, later)**: the "new label" half of that fallback was wrong - caught by
+the user. `dead` already exists and `evaluation.inplay.in_play()` already trains pass_b on it; no
+new label needed. The real gap: 14 of the 18 clips this session's harness couldn't score have a
+`dead` mark but no `serve` (they start mid-rally, e.g. `test44`: `set, hit, dead`). `in_play()`
+already has a fallback for that (frame 0 counts as the start); `evaluation.rallies_eval.
+truth_rallies()` - used by both `evaluation.rally_v1` and `tools.train_rally_finder` - didn't.
+
+## Fix shipped: mid-rally-start clips now usable, model NOT retrained
+
+`truth_rallies()` now has the same mid-rally-start fallback as `in_play()` (one line + a guard);
+`evaluation.rally_v1.load()` marks the synthetic frame-0 start as `unseen` so it's not penalized
+for timing accuracy it was never marked to have. Unlocks 14 clips (`test44`, `test10`, `test12`,
+`test16`, `test18`, `test19`, `test22`, `test23`, `test24`, `test25`, `test30`, `test43`, `test8`,
+`test9`) for both scoring and training, using labels already on disk. `pytest -q` 194 -> 195
+clean. Committed.
+
+**Retrained pass_b on the expanded 25-clip set, measured honestly, did not ship it.** Leave-one-out
+(each clip held out, trained on the other 24): big win on the newly-unlocked clips specifically -
+`test44` alone: `dead cut` 0% -> 100%, `play kept` -> 84.9% (was missing over half the rally
+before). `full_rally_test` also improved (found 27/34 -> 34/34). But that's LOO, which only proves
+the *type* of data helps when a same-type clip is excluded from its own training - not that the
+production model (trained on all 25 at once) generalizes better to clips it has never seen *of any
+kind*. Checked that directly: scored the actual retrained `models/rally_finder.joblib` against the
+same 26 always-novel clips from the first validation pass (never in either training set). Result:
+flat-to-worse, not better (play kept 98.8% -> 96.9%, one new fake). The one fake is concrete and
+real: `test14` (continuous rally, serve 209 to dead 862) got split into two spans with a false
+290-550 gap in the middle, breaking `play_kept` on that clip from 100% to 60%. Plausible cause: 14
+of the 25 training clips are now quite short (7-13 windows), and the extra short-rally examples may
+have nudged the model toward expecting shorter sustained-confidence stretches, cutting a longer
+rally's weaker middle (a `set`, low ball motion) where the old model held through fine.
+
+**Reverted** `models/rally_finder.joblib` to the committed 11-clip version (confirmed by hash
+match) - nothing shipped from the retrain. Same pattern as tonight's other two attempts: a real,
+measurable win on the targeted case, paired with a real, measurable loss elsewhere. The code fix
+(more usable ground truth) ships because it's unconditionally correct and costs nothing; the
+retrain doesn't, because "clears the bar" means no regressions, and `test14` is one. If this gets
+picked up again: try training on a mix that doesn't skew toward short clips (maybe weight by
+window count, or add CONTEXT_S-scale features that distinguish "mid-rally lull" from "actually
+over" before reaching for more raw data), and always check against this same 26-clip never-touched
+set, not just LOO on the training pool.
