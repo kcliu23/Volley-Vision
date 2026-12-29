@@ -65,7 +65,7 @@ def positions(stem: str, track: dict, labels: bool, contacts: dict | None = None
             return max(0.05, min(0.6, arc_quality * gap_quality))
 
         for r in track["frames"]:
-            if r.get("pos") is not None and r["state"] in ("detected", "weak", "tracknet", "filled"):
+            if r.get("pos") is not None and not r.get("dup") and r["state"] in ("detected", "weak", "tracknet", "filled"):
                 uv[r["f"]] = r["pos"][:2]
                 st = r["state"]
                 w[r["f"]] = filled_weight(r["f"]) if st == "filled" else (0.5 if st == "tracknet" else 1.0)
@@ -103,6 +103,7 @@ def _named_player(poses, plabels, cam, fps):
 
 TOUCH_GAP = 8          # frames between two flights that still make one touch (the ball held on the hands)
 FLOOR_Z = 0.3          # m: a join this low is the ball on the floor (a bounce), not a touch
+JUMP_TOUCH_TOL = 3     # frames: how far a touch can sit outside a jump's own takeoff..landing window and still count as that jump
 
 
 def toss_to_serve(events, fps, behind_m, within_s=1.0):
@@ -121,12 +122,29 @@ def toss_to_serve(events, fps, behind_m, within_s=1.0):
     return out
 
 
-def write_touches(path, flights, frames, uv, T, fps, cam, poses, plabels, stem, serves=None, who=None, who_box=None):
+def write_touches(path, flights, frames, uv, T, fps, cam, poses, plabels, stem, serves=None, who=None, who_box=None,
+                   players=None):
     """output/<clip>/touches.json: every touch in the 3D (where one flight hands over to the next),
     with who touched it (core.people.touchers: the same rule review suggests with) and the side.
 
       {"touches": [{"frame", "kind": serve | touch, "time_s", "xyz", "side": -1 near / +1 far,
-                    "toucher": {"number" | null, "track", "box", "d", "feet"} | null}]}"""
+                    "toucher": {"number" | null, "track", "box", "d", "feet", "jump_height_m"} | null}]}
+
+    jump_height_m: that toucher's core.people.players.Player.jumps peak height, when the touch
+    frame falls inside one of their takeoff..landing windows (+- JUMP_TOUCH_TOL frames: the touch
+    itself can be a frame or two off the pose-based window) - None standing, or without a track id
+    both players (**jumps already physics-fit, not a fresh guess) agree on."""
+    by_track = {p.id: p for p in (players or [])}
+
+    def jump_height_m(track, f):
+        p = by_track.get(track)
+        if p is None:
+            return None
+        for f0, f1, h in p.jumps:
+            if f0 - JUMP_TOUCH_TOL <= f <= f1 + JUMP_TOUCH_TOL:
+                return h
+        return None
+
     from core.people.touchers import Players
     P = Players(poses, plabels) if poses else None
     from core.scene3d.params3d import SERVE_AUTO_X_M
@@ -164,6 +182,8 @@ def write_touches(path, flights, frames, uv, T, fps, cam, poses, plabels, stem, 
                 p = r[0]
                 toucher = {"number": p["number"], "track": p["id"], "box": [round(float(v), 1) for v in p["box"]],
                            "d": p["d"], "feet": p.get("feet")}
+        if toucher is not None:
+            toucher["jump_height_m"] = jump_height_m(toucher.get("track"), t)
         side = None                       # the ball's side beats the toucher's feet: full_rally_test, 90 touches
         if toucher and isinstance(toucher["number"], int):   # with your player numbers: ball 86 right, feet 81
             side = -1 if toucher["number"] <= 6 else 1
@@ -365,7 +385,7 @@ def main():
         print(f"  {fl['f0']:5d}-{fl['f1']:<5d} {'yes' if fl['free_flight'] else 'NO':>5s} {fl['median_px']:6.1f} "
               f"{fl['apex_m']:7.2f} {fl['speed_start_mps']:9.1f} {fl['min_height_m']:8.2f} {fl['depth_std_m']:5.2f} {fl['spin_lift_mps2']:+5.1f}  {ncs}")
     write_touches(Path(a.output) / stem / f"touches{sfx}.json", flights_out, frames_out, uv, T, fps, cam, poses, plabels, stem, serves,
-                  who, who_box)
+                  who, who_box, players)
     write_rallies(Path(a.output) / stem, sfx, stem)
     plot(out.with_suffix(".png"), flights_out, frames_out, cam, net_h, stem)
     TL.lap("output files and picture")
