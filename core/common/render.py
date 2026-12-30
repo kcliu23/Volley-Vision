@@ -63,11 +63,18 @@ def draw_touch_rings(img, f: int, touches, fps: float, hold_s: float = 0.5, colo
 
 
 def finish_video(tmp_path: str, source_video: str, out_path: str) -> bool:
-    """H.264 + original audio via ffmpeg if available, else move the OpenCV file. Returns True if ffmpeg ran."""
+    """H.264 + original audio via ffmpeg if available, else move the OpenCV file. Returns True if ffmpeg ran.
+
+    +faststart moves the moov atom (the seek index) to the front of the file: without it, ffmpeg
+    writes moov after mdat, so a browser <video> can play sequentially from the start but seeking
+    into a part it hasn't buffered yet (the gallery's "n"/moment-click, on a long rally) can stall
+    there - it looks like a seek bug, but it's the file's layout, every clip had it (test46, the
+    one long 33 s rally, was just long enough for a jump to land past the buffered part)."""
     if shutil.which("ffmpeg"):
         subprocess.run(["ffmpeg", "-y", "-i", tmp_path, "-i", source_video, "-map", "0:v:0", "-map", "1:a?",
                         "-c:v", "libx264", "-crf", "23", "-preset", "fast", "-pix_fmt", "yuv420p",
-                        "-c:a", "aac", "-shortest", out_path], check=True, capture_output=True)
+                        "-c:a", "aac", "-shortest", "-movflags", "+faststart", out_path],
+                       check=True, capture_output=True)
         os.remove(tmp_path)
         return True
     shutil.move(tmp_path, out_path)
