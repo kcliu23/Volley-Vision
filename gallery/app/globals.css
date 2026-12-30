@@ -116,6 +116,10 @@ h1::before {
 .main-col:fullscreen .stage video, .main-col:-webkit-full-screen .stage video { object-fit: contain; }
 .main-col:fullscreen .fs-btn, .main-col:-webkit-full-screen .fs-btn { display: none; }
 
+.main-col:fullscreen .overview, .main-col:-webkit-full-screen .overview {
+  position: absolute; left: 16px; right: 16px; bottom: 112px; z-index: 2;
+  background: rgba(11, 18, 32, .92); margin-top: 0;
+}
 .main-col:fullscreen .strip, .main-col:-webkit-full-screen .strip {
   position: absolute; left: 16px; right: 16px; bottom: 76px; z-index: 2;
   background: rgba(11, 18, 32, .92); margin-top: 0;
@@ -138,9 +142,26 @@ h1::before {
 }
 .stage .fs-btn:hover { border-color: var(--accent); color: var(--accent); }
 
+/* whole-clip overview: rally chapters lit against dead time, paired tightly with the zoomed
+   strip below it (small gap) so the two read as one transport unit, wide gap above from the video. */
+.overview {
+  position: relative; height: 10px; margin-top: 16px; background: var(--panel);
+  border: 1px solid var(--rule); border-radius: 4px; cursor: pointer;
+}
+.overview .chapter {
+  position: absolute; top: 0; bottom: 0; min-width: 2px; padding: 0; border: 0; border-radius: 2px;
+  background: var(--rule); cursor: pointer; transition: background .15s;
+}
+.overview .chapter:hover { background: var(--muted); }
+.overview .chapter.on { background: var(--accent); }
+.overview .overview-playhead {
+  position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ink); z-index: 1;
+  pointer-events: none;
+}
+
 .strip {
-  position: relative; height: 28px; margin-top: 16px; background: var(--panel);
-  border: 1px solid var(--rule); border-radius: 4px;
+  position: relative; height: 28px; margin-top: 6px; background: var(--panel);
+  border: 1px solid var(--rule); border-radius: 4px; cursor: pointer;
 }
 .strip .mark {
   position: absolute; top: 0; bottom: 0; width: 20px; transform: translateX(-50%);
@@ -154,7 +175,7 @@ h1::before {
 .strip .mark.kind-serve::before { background: var(--accent); }
 .strip .mark.kind-touch::before { background: var(--warn); }
 .strip .playhead {
-  position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ball);
+  position: absolute; top: 0; bottom: 0; width: 1px; background: var(--accent);
 }
 .strip .empty { color: var(--muted); font: 500 .74rem/28px var(--num); padding-left: 10px; letter-spacing: .04em; }
 
@@ -218,3 +239,42 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .stat-line:first-of-type { border-top: 0; }
 .stat-line .k { color: var(--muted); font-size: .78rem; }
 .stat-line .v { font: 500 .8rem/1.3 var(--num); font-variant-numeric: tabular-nums; }
+
+.zone-heatmap-title { color: var(--muted); font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; margin: 10px 0 4px; }
+.zone-heatmap { display: grid; gap: 3px; }
+.zone-heatmap-label { color: var(--muted); font-size: .62rem; text-transform: uppercase; letter-spacing: .08em; text-align: center; }
+.zone-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+.zone-cell {
+  border: 1px solid var(--rule); border-radius: 3px; padding: 4px 2px; text-align: center;
+  display: flex; flex-direction: column; gap: 1px;
+}
+.zone-cell .zone-num { color: var(--muted); font: 600 .62rem/1 var(--num); }
+.zone-cell .zone-n { font: 600 .82rem/1.2 var(--num); }
+.zone-cell .zone-pct { color: var(--muted); font: 500 .66rem/1.2 var(--num); }
+
+.player-table { display: grid; gap: 8px; margin-top: 10px; }
+.player-row {
+  display: grid; grid-template-columns: 60px repeat(5, 1fr); gap: 8px; align-items: center;
+  padding: 6px 0; border-top: 1px solid var(--rule);
+}
+.player-row:first-of-type { border-top: 0; }
+.player-id { display: flex; flex-direction: column; }
+.player-num { font: 600 .82rem/1.2 var(--num); }
+.player-team { color: var(--muted); font: 500 .62rem/1.2 var(--num); text-transform: uppercase; }
+.player-row.near .player-num { color: var(--good); }
+.player-row.far .player-num { color: var(--ball); }
+.player-cell { display: flex; flex-direction: column; gap: 1px; }
+.player-cell .k { color: var(--muted); font-size: .62rem; text-transform: uppercase; letter-spacing: .04em; }
+.player-cell .v { font: 500 .78rem/1.3 var(--num); font-variant-numeric: tabular-nums; }
+.player-note { color: var(--muted); font-size: .68rem; margin-top: 4px; }
+
+@media (max-width: 720px) {
+  .player-row { grid-template-columns: 60px repeat(2, 1fr); }
+}
+
+@media (max-width: 540px) {
+  body { padding: 16px 10px 28px; }
+  .stats-grid { grid-template-columns: 1fr; }
+  .transport .readout { margin-left: 0; width: 100%; text-align: center; order: 10; }
+  .rally-row, .moment-row { flex-wrap: wrap; }
+}
