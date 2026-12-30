@@ -128,12 +128,14 @@ def main():
     manifest = []
     for stem in stems:
         d = Path(paths.OUTPUT) / stem
-        if (d / "touches.json").exists() and (d / "rallies.json").exists():
-            rebuild_stats(stem, str(paths.OUTPUT))      # fresh stats.json/events.json before upload
         have = [f for f in FILES if (d / f).exists()]
         if "ball3d.mp4" not in have:
             print(f"skip {stem}: no output/{stem}/ball3d.mp4")
             continue
+        if (d / "touches.json").exists() and (d / "rallies.json").exists():
+            rebuild_stats(stem, str(paths.OUTPUT))      # fresh stats.json/events.json before upload
+            if "stats.json" not in have:
+                have.append("stats.json")               # rebuild_stats just created it
         missing = [f for f in FILES if f not in have]
         n_rallies = len(json.load(open(d / "rallies.json"))["rallies"]) if "rallies.json" in have else None
         fps = json.load(open(d / "track.json"))["fps"] if (d / "track.json").exists() else None
