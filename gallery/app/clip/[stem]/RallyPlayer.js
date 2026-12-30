@@ -29,6 +29,10 @@ function fmtDuration(s) {
 // tools/events.py's report(): the two rows a team sees facing the net (4-3-2 at the net, 5-6-1 back).
 const ZONE_ROWS = [[4, 3, 2], [5, 6, 1]];
 
+// core/scene3d/rallies.py's own winner sentinel (-1 near, +1 far, None unknown) - rallies.json
+// stores it raw, so it needs the same humanizing core/events.py's TEAM dict already does.
+const TEAM = { "-1": "near", "1": "far" };
+
 // standalone court minimap: core/geometry/court.py's LENGTH=18, WIDTH=9, ATTACK=3 (half-length/
 // -width here since xyz is centered on the court) - the real court rectangle drawn inside the
 // view. The visible area itself is wider than that rectangle (same convention as the baked
@@ -585,7 +589,7 @@ export default function RallyPlayer({ stem, fps, videoUrl, viewerUrl, rallies, t
                       title={`${durS.toFixed(1)}s`}
                     >
                       <span className="idx">#{i + 1}</span>
-                      <span className="meta">{r.end}{r.winner != null ? ` \u00b7 won by ${r.winner}` : ""}</span>
+                      <span className="meta">{r.end}{r.winner != null ? ` \u00b7 won by ${TEAM[r.winner] ?? r.winner}` : ""}</span>
                       <span className="dur-bar" style={{ width: `${maxRallyS > 0 ? (durS / maxRallyS) * 100 : 0}%` }} />
                     </button>
                   );
