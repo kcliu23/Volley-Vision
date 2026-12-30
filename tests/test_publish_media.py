@@ -1,7 +1,10 @@
 import json
 from pathlib import Path
+from unittest.mock import patch
 
-from tools.publish_media import _ball_path
+import numpy as np
+
+from tools.publish_media import _ball_path, _player_path
 
 
 def test_ball_path_keeps_only_free_flight_frames(tmp_path):
@@ -17,3 +20,28 @@ def test_ball_path_keeps_only_free_flight_frames(tmp_path):
     src.write_text(json.dumps(ball3d))
     out = _ball_path(src, tmp_path)
     assert json.loads(Path(out).read_text()) == [[0, 1.11, 2.22], [1, 1.5, 2.5]]
+
+
+class _FakePlayer:
+    def __init__(self, id_, frames, ground):
+        self.id = id_
+        self.frames = frames
+        self.ground = np.array(ground, float)
+
+
+def test_player_path_keeps_only_numbered_players_with_a_floor_position(tmp_path, monkeypatch):
+    stem = "test_player_path_stem"
+    cam_path = Path("data/cameras") / f"{stem}.json"
+    real_exists = Path.exists
+    monkeypatch.setattr(Path, "exists", lambda self: True if self == cam_path else real_exists(self))
+
+    players = [
+        _FakePlayer(3, [10, 11], [[1.0, 2.0], [1.5, 2.5]]),       # numbered: kept
+        _FakePlayer(1001, [10], [[0.0, 0.0]]),                    # unnamed tracker fragment: dropped
+        _FakePlayer(4, [10], [[np.nan, np.nan]]),                 # not on the floor this frame: dropped
+    ]
+    with patch("core.geometry.camera.Camera.load", return_value=object()), \
+         patch("core.people.players.load_people", return_value=players):
+        out = _player_path(stem, str(tmp_path), 30.0, tmp_path)
+    rows = json.loads(Path(out).read_text())
+    assert rows == [[10, 3, 1.0, 2.0], [11, 3, 1.5, 2.5]]

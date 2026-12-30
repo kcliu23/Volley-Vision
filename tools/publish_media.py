@@ -16,7 +16,9 @@ missing), thumb.jpg (one frame, from the middle of the first rally if known, els
 middle of the video), ball3d_view.html (the same self-contained 3D viewer tools.publish_viewer
 copies into web/ - uploaded here too so the gallery's rally player can embed it without depending
 on that separate deploy), ball_path.json (per-frame ball x/y, free flights only, pulled from
-ball3d.json when it exists locally - feeds the gallery's standalone minimap).
+ball3d.json when it exists locally - feeds the gallery's standalone minimap), player_path.json
+(per-frame player x/y + number, the same core.people.players data tools.ball3d_video's --debug
+MiniTop already draws - skipped when there's no camera calibration or pose/player data locally).
 """
 from __future__ import annotations
 
@@ -27,6 +29,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import numpy as np
+
 from core.common import paths
 from tools.events import run as rebuild_stats
 
@@ -36,6 +40,36 @@ FILES = ["ball3d.mp4", "rallies.json", "touches.json", "stats.json", "ball3d_vie
 # since R2 was serving no Cache-Control before this, and skip-if-unchanged meant it never got a
 # chance to pick the header up either). --header-upload stops that from recurring.
 RCLONE_FLAGS = ["--s3-no-check-bucket", "--ignore-times", "--header-upload", "Cache-Control: no-store"]
+
+
+def _player_path(stem: str, output: str, fps: float | None, tmp_dir: Path) -> Path | None:
+    """Slim per-frame player court position (x, y, like _ball_path) + jersey number - the same
+    core.people.players data tools.ball3d_video's --debug MiniTop already draws for the baked
+    overlay, reused here instead of recomputed. Numbered players only: an unnamed tracker
+    fragment has nothing else in the gallery to tie it to (no name, no stats row) and would just
+    be a noisy, meaningless dot - tried it, dropped it (see NOTES_overnight.md). None if there's
+    no camera calibration, or no pose/player data to build players from (load_people)."""
+    cam_path = Path("data/cameras") / f"{stem}.json"
+    if not fps or not cam_path.exists():
+        return None
+    from core.geometry.camera import Camera
+    from core.people.players import UNNAMED, load_people
+    cam = Camera.load(cam_path)
+    people = load_people(stem, output, cam, fps, log=lambda m: None) or []
+    rows = []
+    for p in people:
+        if p.id >= UNNAMED:
+            continue
+        for i, f in enumerate(p.frames):
+            x, y = p.ground[i]
+            if not np.isfinite(x):
+                continue
+            rows.append([int(f), int(p.id), round(float(x), 2), round(float(y), 2)])
+    if not rows:
+        return None
+    out = tmp_dir / "player_path.json"
+    json.dump(rows, open(out, "w"))
+    return out
 
 
 def _enrich_touches(touches_path: Path, ball3d_path: Path, tmp_dir: Path) -> Path:
@@ -103,7 +137,7 @@ def main():
         missing = [f for f in FILES if f not in have]
         n_rallies = len(json.load(open(d / "rallies.json"))["rallies"]) if "rallies.json" in have else None
         fps = json.load(open(d / "track.json"))["fps"] if (d / "track.json").exists() else None
-        has_thumb = has_ball_path = False
+        has_thumb = has_ball_path = has_player_path = False
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             for f in have:
@@ -117,6 +151,11 @@ def main():
                 subprocess.run(["rclone", "copyto", *RCLONE_FLAGS, str(bp), f"r2:{bucket}/clips/{stem}/ball_path.json"],
                                check=True)
                 has_ball_path = True
+            pp = _player_path(stem, str(paths.OUTPUT), fps, td)
+            if pp:
+                subprocess.run(["rclone", "copyto", *RCLONE_FLAGS, str(pp), f"r2:{bucket}/clips/{stem}/player_path.json"],
+                               check=True)
+                has_player_path = True
             thumb = _thumbnail(d / "ball3d.mp4", d / "rallies.json", fps, td)
             if thumb:
                 subprocess.run(["rclone", "copyto", *RCLONE_FLAGS, str(thumb),
@@ -125,7 +164,8 @@ def main():
         print(f"{stem}: uploaded {have}" + (f"  (missing {missing})" if missing else "")
               + ("" if has_thumb else "  (thumbnail failed)"))
         manifest.append({"stem": stem, "has_rallies": "rallies.json" in have, "has_touches": "touches.json" in have,
-                          "has_stats": "stats.json" in have, "has_ball_path": has_ball_path, "n_rallies": n_rallies, "fps": fps,
+                          "has_stats": "stats.json" in have, "has_ball_path": has_ball_path,
+                          "has_player_path": has_player_path, "n_rallies": n_rallies, "fps": fps,
                           "has_thumb": has_thumb, "has_viewer": "ball3d_view.html" in have})
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
         json.dump({"clips": manifest}, fh, indent=1)

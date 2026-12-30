@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
 // tools/rally_video.py's padding convention: show the serve toss before f0 and the
@@ -42,8 +42,9 @@ const BALL_TRAIL_S = 1.5;                // seconds of ball trail behind the cur
 function courtX(x) { return ((x + VIEW_L) / (2 * VIEW_L)) * 100; }
 function courtY(y) { return ((VIEW_W - y) / (2 * VIEW_W)) * 50; }
 
-// ballPath (tools/publish_media.py's _ball_path): [frame, x, y], sorted, free flights only.
-function nearestBallPoint(path, frame) {
+// a row's frame is always index 0 - works for ballPath ([frame, x, y]) and one player's own rows
+// ([frame, id, x, y]) alike, each sorted ascending by frame.
+function nearestByFrame(path, frame) {
   if (!path.length) return null;
   let lo = 0, hi = path.length - 1;
   while (lo < hi) {
@@ -53,8 +54,20 @@ function nearestBallPoint(path, frame) {
   return Math.abs(path[lo][0] - frame) <= 2 ? lo : null;
 }
 
-function CourtMap({ touches, ballPath, fps, currentFrame, activeTouchIdx, onSeekTouch }) {
-  const idx = nearestBallPoint(ballPath, currentFrame);
+// playerPath (tools/publish_media.py's _player_path): [frame, jersey_number, x, y], numbered
+// players only (an unnamed tracker fragment has nothing else in the gallery to tie it to), grouped
+// by player into per-player arrays (each ascending by frame, but not globally sorted across players).
+function groupByPlayer(path) {
+  const m = new Map();
+  for (const row of path) {
+    if (!m.has(row[1])) m.set(row[1], []);
+    m.get(row[1]).push(row);
+  }
+  return m;
+}
+
+function CourtMap({ touches, ballPath, playerPath, fps, currentFrame, activeTouchIdx, onSeekTouch }) {
+  const idx = nearestByFrame(ballPath, currentFrame);
   const ball = idx != null ? ballPath[idx] : null;
   let trail = [];
   if (ball) {
@@ -62,6 +75,12 @@ function CourtMap({ touches, ballPath, fps, currentFrame, activeTouchIdx, onSeek
     let start = idx;
     while (start > 0 && ball[0] - ballPath[start - 1][0] <= maxGapFrames) start--;
     trail = ballPath.slice(start, idx + 1);
+  }
+  const playersById = useMemo(() => groupByPlayer(playerPath), [playerPath]);
+  const players = [];
+  for (const rows of playersById.values()) {
+    const pIdx = nearestByFrame(rows, currentFrame);
+    if (pIdx != null) players.push(rows[pIdx]);
   }
   const floorX0 = courtX(-HALF_L), floorX1 = courtX(HALF_L);
   const floorY0 = courtY(HALF_W), floorY1 = courtY(-HALF_W);
@@ -75,6 +94,12 @@ function CourtMap({ touches, ballPath, fps, currentFrame, activeTouchIdx, onSeek
       {trail.length > 1 && (
         <polyline className="ball-trail" points={trail.map((p) => `${courtX(p[1])},${courtY(p[2])}`).join(" ")} />
       )}
+      {players.map((p) => (
+        <g key={p[1]} className="player-dot">
+          <circle cx={courtX(p[2])} cy={courtY(p[3])} r="2.4" />
+          <text x={courtX(p[2])} y={courtY(p[3])} dy="-3.2">{p[1]}</text>
+        </g>
+      ))}
       {ball && <circle className="ball-dot" cx={courtX(ball[1])} cy={courtY(ball[2])} r="2.2" />}
       {touches.map((t, i) => t.xyz ? (
         <circle key={i} className={`touch-dot kind-${t.kind}${activeTouchIdx === i ? " on" : ""}`}
@@ -149,7 +174,7 @@ function PlayerStats({ players }) {
   );
 }
 
-export default function RallyPlayer({ stem, fps, videoUrl, viewerUrl, rallies, touches, stats, ballPath = [] }) {
+export default function RallyPlayer({ stem, fps, videoUrl, viewerUrl, rallies, touches, stats, ballPath = [], playerPath = [] }) {
   const videoRef = useRef(null);
   const iframeRef = useRef(null);
   const fsRef = useRef(null); // fullscreen target: stage + strip + transport, so the bar comes along
@@ -577,7 +602,7 @@ export default function RallyPlayer({ stem, fps, videoUrl, viewerUrl, rallies, t
           {selected && (
             <div className="panel">
               <h2>Court</h2>
-              <CourtMap touches={rallyTouches} ballPath={ballPath} fps={fps} currentFrame={currentFrame}
+              <CourtMap touches={rallyTouches} ballPath={ballPath} playerPath={playerPath} fps={fps} currentFrame={currentFrame}
                 activeTouchIdx={activeTouchIdx} onSeekTouch={seekToTouch} />
             </div>
           )}
