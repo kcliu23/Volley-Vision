@@ -141,3 +141,46 @@ picked up again: try training on a mix that doesn't skew toward short clips (may
 window count, or add CONTEXT_S-scale features that distinguish "mid-rally lull" from "actually
 over" before reaching for more raw data), and always check against this same 26-clip never-touched
 set, not just LOO on the training pool.
+
+## Tried pose-based contact features, didn't help either
+
+Idea: `test44`'s real touches (frame 92, 172) sit in windows where `pass_b`'s probability stays
+below 0.5 even though the 3D touch detector fired correctly there (confirmed: `touches=1` in the
+window's existing feature already). Hypothesis: a direct pose signal - how close a wrist got to
+the ball that window - might be a stronger, less noisy version of the same information and tip the
+model over 0.5.
+
+Tried one feature first (`arms up`: wrist above shoulder, in picture heights) as a sanity check
+before committing to anything: it doesn't discriminate at all - the highest "reaching" value of the
+whole clip (0.259) is in a window well *after* the ball is dead and out of frame, not during the
+real hit (0.161). Likely picking up post-point celebration (raised arms), a known false-positive
+trap for this kind of signal in volleyball. Dropped without writing it into `pass_b.py`.
+
+Second feature (`hand_near_min`/`hand_near_frac`: min wrist-to-ball distance per window, picture
+heights, + fraction of frames within 0.15) discriminates much better in isolation: `test44`
+windows 3 and 5 (the real touches) show min distance 0.007-0.023; windows where the ball's gone
+show NaN (unknown, correctly). Implemented in `core/rally/pass_b.py` (`_contact_rows`, added to
+`features()`), unit-tested, `pytest -q` clean (196/196).
+
+Retrained and measured honestly, same bar as before:
+- 11-clip set (same data as the committed model, feature only): **zero effect** - `test44`'s
+  predicted spans are byte-identical to the committed model's, confirmed by ablating the new
+  columns to 0 and finding the per-window probabilities barely move (e.g. window 3: 0.318 -> 0.311).
+  The gradient-boosted trees aren't using this feature at all given this training set; likely it's
+  too correlated with features already present (ball height/speed, the existing 3D `touches` count)
+  to earn a split, or the signal-to-noise in 1841 windows isn't enough for a feature this specific.
+- 25-clip set (new feature + the newly-unlocked mid-rally-start clips together): `test44` itself
+  looks fixed (it's in training now, not a fair test), but the true 26-clip never-touched holdout
+  shows the *same* `test14` regression as the data-only retrain (play kept 64.5%, 1 fake, vs the
+  rule's 100%/0 fake - a touch better than data-alone's 60.1% but still clearly broken). The new
+  feature didn't fix or prevent that regression.
+
+**Reverted** `core/rally/pass_b.py`, `tests/test_pass_b.py`, and `models/rally_finder.joblib` to
+the committed versions (model hash-confirmed: `bc9b096b057e555b4f4f1a2f4a3364b8`). Nothing shipped.
+
+Net: two pose-feature ideas tried, both negative results, for different reasons (one's not a real
+signal, the other's a real signal the current training setup can't exploit). `test44` is still
+unfixed in the shipped model. The `test14` regression looks like a property of the training-data
+mix (short-clip skew), not something more features can route around - next attempt should address
+that directly (e.g. weight training windows by clip length, or undersample the short new clips)
+rather than adding more signals on top.
