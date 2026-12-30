@@ -97,7 +97,7 @@ def team_stats(ev: dict) -> dict:
         p["sets"] = _set_stats([e for e in mine if e["type"] == "set"])
         serve_speed = _avg_max([e["speed_mps"] for e in mine if e["type"] == "serve" and e.get("speed_mps") is not None])
         p["serve_avg_speed_mps"], p["serve_max_speed_mps"] = serve_speed
-        jumps = [e["jump_height_m"] for e in mine if e.get("jump_height_m")]
+        jumps = [e["jump_height_m"] for e in mine if e.get("jump_height_m") is not None]
         p["jump"] = {"n": len(jumps), "avg_m": round(sum(jumps) / len(jumps), 2) if jumps else None,
                      "max_m": round(max(jumps), 2) if jumps else None}
     gaps = {"serve_to_reception": [], "reception_to_set": [], "set_to_attack": []}
