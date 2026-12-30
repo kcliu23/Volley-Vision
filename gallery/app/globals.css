@@ -202,6 +202,13 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .panel h2 {
   font: 600 .72rem/1 var(--num); letter-spacing: .1em; text-transform: uppercase; margin: 0 0 10px; color: var(--muted);
 }
+.panel-head { display: flex; justify-content: space-between; align-items: baseline; }
+.panel-head h2 { margin: 0 0 10px; }
+.toggle {
+  display: flex; align-items: center; gap: 5px; font: 500 .72rem/1 var(--num); letter-spacing: .04em;
+  text-transform: uppercase; color: var(--muted); cursor: pointer; user-select: none;
+}
+.toggle input { accent-color: var(--accent); cursor: pointer; }
 .rallies { display: grid; gap: 0; max-height: 50vh; overflow-y: auto; }
 .rally-row {
   position: relative; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 10px;

@@ -70,7 +70,7 @@ function groupByPlayer(path) {
   return m;
 }
 
-function CourtMap({ touches, ballPath, playerPath, fps, currentFrame, activeTouchIdx, onSeekTouch }) {
+function CourtMap({ touches, ballPath, playerPath, fps, currentFrame, activeTouchIdx, onSeekTouch, showPlayers }) {
   const idx = nearestByFrame(ballPath, currentFrame);
   const ball = idx != null ? ballPath[idx] : null;
   let trail = [];
@@ -82,9 +82,11 @@ function CourtMap({ touches, ballPath, playerPath, fps, currentFrame, activeTouc
   }
   const playersById = useMemo(() => groupByPlayer(playerPath), [playerPath]);
   const players = [];
-  for (const rows of playersById.values()) {
-    const pIdx = nearestByFrame(rows, currentFrame);
-    if (pIdx != null) players.push(rows[pIdx]);
+  if (showPlayers) {
+    for (const rows of playersById.values()) {
+      const pIdx = nearestByFrame(rows, currentFrame);
+      if (pIdx != null) players.push(rows[pIdx]);
+    }
   }
   const floorX0 = courtX(-HALF_L), floorX1 = courtX(HALF_L);
   const floorY0 = courtY(HALF_W), floorY1 = courtY(-HALF_W);
@@ -197,6 +199,7 @@ export default function RallyPlayer({ stem, fps, videoUrl, viewerUrl, rallies, t
   const [paused, setPaused] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
   const [view, setView] = useState("video"); // "video" | "3d"
+  const [showPlayers, setShowPlayers] = useState(true);
   const [duration, setDuration] = useState(0); // whole clip, s - for the full-clip overview bar
   const [viewerFrame, setViewerFrame] = useState(0);
   // a fresh value per mount, not per deploy: R2's public r2.dev domain sits behind Cloudflare's
@@ -605,9 +608,15 @@ export default function RallyPlayer({ stem, fps, videoUrl, viewerUrl, rallies, t
               need the video re-rendered to show up. */}
           {selected && (
             <div className="panel">
-              <h2>Court</h2>
+              <div className="panel-head">
+                <h2>Court</h2>
+                <label className="toggle">
+                  <input type="checkbox" checked={showPlayers} onChange={(e) => setShowPlayers(e.target.checked)} />
+                  Players
+                </label>
+              </div>
               <CourtMap touches={rallyTouches} ballPath={ballPath} playerPath={playerPath} fps={fps} currentFrame={currentFrame}
-                activeTouchIdx={activeTouchIdx} onSeekTouch={seekToTouch} />
+                activeTouchIdx={activeTouchIdx} onSeekTouch={seekToTouch} showPlayers={showPlayers} />
             </div>
           )}
 
