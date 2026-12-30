@@ -10,7 +10,9 @@ ball3d.mp4 (the video the player seeks/clips per rally - touches.json's frame nu
 not rallies.mp4's re-cut timeline), rallies.json, touches.json (enriched with each touch's
 speed_mps/peak_height_m from the matching ball3d.json flight, when that flight exists locally -
 these are the only per-touch numbers the pipeline actually computes; there's no player jump-height
-anywhere), stats.json, thumb.jpg (one frame, from the middle of the first rally if known, else the
+anywhere), stats.json (rebuilt here from the current touches.json/rallies.json via tools.events,
+so you don't have to remember to run that separately before publishing - skipped if either is
+missing), thumb.jpg (one frame, from the middle of the first rally if known, else the
 middle of the video), ball3d_view.html (the same self-contained 3D viewer tools.publish_viewer
 copies into web/ - uploaded here too so the gallery's rally player can embed it without depending
 on that separate deploy), ball_path.json (per-frame ball x/y, free flights only, pulled from
@@ -26,6 +28,7 @@ import tempfile
 from pathlib import Path
 
 from core.common import paths
+from tools.events import run as rebuild_stats
 
 FILES = ["ball3d.mp4", "rallies.json", "touches.json", "stats.json", "ball3d_view.html"]
 # --ignore-times: these change on every republish and must actually go out even when rclone's
@@ -91,6 +94,8 @@ def main():
     manifest = []
     for stem in stems:
         d = Path(paths.OUTPUT) / stem
+        if (d / "touches.json").exists() and (d / "rallies.json").exists():
+            rebuild_stats(stem, str(paths.OUTPUT))      # fresh stats.json/events.json before upload
         have = [f for f in FILES if (d / f).exists()]
         if "ball3d.mp4" not in have:
             print(f"skip {stem}: no output/{stem}/ball3d.mp4")

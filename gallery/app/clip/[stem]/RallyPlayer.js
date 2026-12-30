@@ -30,13 +30,17 @@ function fmtDuration(s) {
 const ZONE_ROWS = [[4, 3, 2], [5, 6, 1]];
 
 // standalone court minimap: core/geometry/court.py's LENGTH=18, WIDTH=9, ATTACK=3 (half-length/
-// -width here since xyz is centered on the court). A viewBox of 100x50 matches that 2:1 aspect,
-// so these just rescale meters straight to viewBox units.
+// -width here since xyz is centered on the court) - the real court rectangle drawn inside the
+// view. The visible area itself is wider than that rectangle (same convention as the baked
+// --debug overlay's MiniTop and tools/ball3d_run.py's plot()): serves are often struck a few
+// meters behind the baseline, and digs/out-of-bounds plays land outside the lines, so a view
+// box sized to exactly the court would make every normal play look like it's flying off the edge.
 const HALF_L = 9, HALF_W = 4.5, ATTACK_M = 3;
+const VIEW_L = 14, VIEW_W = 7;           // half-extents of the visible area, in meters
 const BALL_TRAIL_S = 1.5;                // seconds of ball trail behind the current frame
 
-function courtX(x) { return ((x + HALF_L) / (2 * HALF_L)) * 100; }
-function courtY(y) { return ((HALF_W - y) / (2 * HALF_W)) * 100; }
+function courtX(x) { return ((x + VIEW_L) / (2 * VIEW_L)) * 100; }
+function courtY(y) { return ((VIEW_W - y) / (2 * VIEW_W)) * 50; }
 
 // ballPath (tools/publish_media.py's _ball_path): [frame, x, y], sorted, free flights only.
 function nearestBallPoint(path, frame) {
@@ -59,12 +63,15 @@ function CourtMap({ touches, ballPath, fps, currentFrame, activeTouchIdx, onSeek
     while (start > 0 && ball[0] - ballPath[start - 1][0] <= maxGapFrames) start--;
     trail = ballPath.slice(start, idx + 1);
   }
+  const floorX0 = courtX(-HALF_L), floorX1 = courtX(HALF_L);
+  const floorY0 = courtY(HALF_W), floorY1 = courtY(-HALF_W);
   return (
-    <svg className="court-map" viewBox="-4 -4 108 58" preserveAspectRatio="xMidYMid meet">
-      <rect x="0" y="0" width="100" height="50" className="court-floor" />
-      <line x1="50" y1="0" x2="50" y2="50" className="net-line" />
-      <line x1={courtX(-ATTACK_M)} y1="0" x2={courtX(-ATTACK_M)} y2="50" className="attack-line" />
-      <line x1={courtX(ATTACK_M)} y1="0" x2={courtX(ATTACK_M)} y2="50" className="attack-line" />
+    <svg className="court-map" viewBox="-2 -2 104 54" preserveAspectRatio="xMidYMid meet">
+      <rect x="0" y="0" width="100" height="50" className="out-of-bounds" />
+      <rect x={floorX0} y={floorY0} width={floorX1 - floorX0} height={floorY1 - floorY0} className="court-floor" />
+      <line x1={courtX(0)} y1={floorY0} x2={courtX(0)} y2={floorY1} className="net-line" />
+      <line x1={courtX(-ATTACK_M)} y1={floorY0} x2={courtX(-ATTACK_M)} y2={floorY1} className="attack-line" />
+      <line x1={courtX(ATTACK_M)} y1={floorY0} x2={courtX(ATTACK_M)} y2={floorY1} className="attack-line" />
       {trail.length > 1 && (
         <polyline className="ball-trail" points={trail.map((p) => `${courtX(p[1])},${courtY(p[2])}`).join(" ")} />
       )}
