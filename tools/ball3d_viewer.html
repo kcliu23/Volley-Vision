@@ -193,6 +193,25 @@ const D = /*__DATA__*/null;
 
   // flights
   const byF = new Map(); D.frames.forEach(r => byF.set(r[0], r));
+  const flightById = new Map(); D.flights.forEach(f => flightById.set(f.id, f));
+  const rallies = D.rallies || [];
+  // the gallery's pre/post-roll (shows the serve toss before f0, the landing after f1) puts the
+  // frame just outside [f0,f1] right when a rally is opened - fall back to the nearest rally
+  // instead of leaving it unscoped, or that padding would flash every other rally's arcs too.
+  function rallyFor(f) {
+    const hit = rallies.find(r => f >= r[0] && f <= r[1]);
+    if (hit) return hit;
+    let best = null, bestD = Infinity;
+    for (const r of rallies) {
+      const d = f < r[0] ? r[0] - f : f - r[1];
+      if (d < bestD) { bestD = d; best = r; }
+    }
+    return best;
+  }
+  // embedded in the gallery: its own "All arcs" checkbox is hidden (see body.embedded above), so
+  // showing every flight in the whole clip (checkbox defaults checked) was showing every rally's
+  // arcs at once on a multi-rally clip - scope to the rally the current frame is actually in instead.
+  const embedded = document.body.classList.contains("embedded");
   // arcs: all in one quiet colour, the flight in play in the ball's amber (colour means side or ball only)
   const flightCol = new Map(); D.flights.forEach(f => flightCol.set(f.id, css("--arc")));
   const arcs = new Map(), tubeMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
@@ -328,7 +347,12 @@ const D = /*__DATA__*/null;
     }
     touchDots.forEach(m => { m.visible = f >= m.userData.f && f < m.userData.f + TOUCH_S * D.fps; });
     const on = r ? r[4] : null;
-    arcs.forEach((l, id) => { l.visible = (allBox.checked && id !== on); l.userData.tube.visible = id === on; });
+    const cr = embedded ? rallyFor(f) : null;
+    arcs.forEach((l, id) => {
+      const inRally = !cr || (flightById.get(id).f0 <= cr[1] && flightById.get(id).f1 >= cr[0]);
+      l.visible = id !== on && (embedded ? inRally : allBox.checked);
+      l.userData.tube.visible = id === on;
+    });
     if (on !== lastOn) { rows.querySelectorAll("tr").forEach(tr => tr.classList.toggle("on", +tr.dataset.id === on)); lastOn = on; }
     if (controls.enabled) controls.update();
     renderer.render(scene, cam);
