@@ -71,6 +71,21 @@ def test_stats_by_zone_and_player():
     assert any("1  2  50%" in s for s in lines) and any(s.startswith("# 3 near receptions  2") for s in lines)
 
 
+def test_player_serve_speed_and_jump_height():
+    def ev(t, typ, player=None, speed=None, jump=None):
+        return {"rally": 1, "t": None, "team": t, "type": typ, "zone": None, "quality": None,
+                "player": player, "speed_mps": speed, "jump_height_m": jump, "attack_result": None}
+    E = [ev("far", "serve", player=9, speed=20.0), ev("far", "serve", player=9, speed=24.0),
+         ev("near", "reception", player=3), ev("near", "attack", player=3, jump=0.4),
+         ev("near", "attack", player=3, jump=0.6), ev("near", "block", player=5)]
+    st = team_stats({"events": E, "rallies": []})
+    p9, p3, p5 = st["players"]["9"], st["players"]["3"], st["players"]["5"]
+    assert (p9["serve_avg_speed_mps"], p9["serve_max_speed_mps"]) == (22.0, 24.0)
+    assert p3["jump"] == {"n": 2, "avg_m": 0.5, "max_m": 0.6}
+    assert p5["jump"] == {"n": 0, "avg_m": None, "max_m": None}
+    assert p5["serve_avg_speed_mps"] is None
+
+
 def test_serve_that_stays_on_the_servers_side_is_no_reception():
     ts = [T(0, -6.4, 2.5), T(29, -0.8, 1.8)]                          # near serve into the net
     assert types_dp(ts, serve_side=-1) == ["serve", "other"]

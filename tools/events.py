@@ -88,6 +88,10 @@ def report(st: dict) -> list[str]:
             line += f"   attacks {a['attempts']} (kill {a['kills']} err {a['errors']} eff {a['efficiency']}){speed}"
         if s["n"]:
             line += f"   sets {s['n']} (to pin avg {s['avg_pin_distance_m']} m, height avg {s['avg_height_m']} m, on target {s['on_target']})"
+        if p.get("serve_avg_speed_mps") is not None:
+            line += f"   serve avg {p['serve_avg_speed_mps']} max {p['serve_max_speed_mps']} m/s"
+        if p.get("jump", {}).get("n"):
+            line += f"   jumps {p['jump']['n']} (avg {p['jump']['avg_m']} m, max {p['jump']['max_m']} m)"
         out.append(line + (f"   other touches: {other}" if other else ""))
     return out
 

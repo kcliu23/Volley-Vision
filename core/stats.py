@@ -16,6 +16,10 @@ tools.ball3d_run --player-ids).
                 both [guess] thresholds, check against a hand-graded game before trusting "on_target"
     timing      serve -> reception, reception -> set, set -> attack (s, medians); rally length
     side-out    the receiving team wins the rally / rallies with a known winner
+
+Per player, alongside touches/reception/attack/sets: serve_avg_speed_mps, serve_max_speed_mps,
+and jump {n, avg_m, max_m} from core.people.players.Player.jumps (a physics-fit gravity parabola
+on their feet height, not a guess - see that module), for jumps a touch fell inside.
 """
 from __future__ import annotations
 
@@ -91,6 +95,11 @@ def team_stats(ev: dict) -> dict:
         p["reception"] = _grades([e for e in mine if e["type"] == "reception"])
         p["attack"] = _attack_stats([e for e in mine if e["type"] == "attack"])
         p["sets"] = _set_stats([e for e in mine if e["type"] == "set"])
+        serve_speed = _avg_max([e["speed_mps"] for e in mine if e["type"] == "serve" and e.get("speed_mps") is not None])
+        p["serve_avg_speed_mps"], p["serve_max_speed_mps"] = serve_speed
+        jumps = [e["jump_height_m"] for e in mine if e.get("jump_height_m")]
+        p["jump"] = {"n": len(jumps), "avg_m": round(sum(jumps) / len(jumps), 2) if jumps else None,
+                     "max_m": round(max(jumps), 2) if jumps else None}
     gaps = {"serve_to_reception": [], "reception_to_set": [], "set_to_attack": []}
     pairs = {("serve", "reception"): "serve_to_reception", ("reception", "set"): "reception_to_set",
              ("set", "attack"): "set_to_attack"}

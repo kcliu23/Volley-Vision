@@ -67,7 +67,10 @@ def build(touches: list[dict], rallies: list[dict], clip: str, fps: float | None
                        FIVB's exact kill/error rulebook (e.g. a blocked attack and a hitting error
                        both read as "error" here), a first cut
     speed_mps/set_height_m/pin_distance_m are None when ball3d isn't given or doesn't cover this
-    touch's moment; attack_land/attack_result follow the rules above regardless of ball3d."""
+    touch's moment; attack_land/attack_result follow the rules above regardless of ball3d.
+
+    jump_height_m: the toucher's core.people.players.Player.jumps peak height for the jump this
+    touch fell inside (None standing, or without pose/player tracks)."""
     flights = (ball3d or {}).get("flights")
     R, E = [], []
     for ri, r in enumerate(rallies, 1):
@@ -111,7 +114,8 @@ def build(touches: list[dict], rallies: list[dict], clip: str, fps: float | None
                       "player_xy": feet, "zone": zone(feet, side),
                       "ball_xyz": xyz, "quality": None, "conf": None, "speed_mps": speed,
                       "set_height_m": set_height, "pin_distance_m": pin_dist,
-                      "attack_result": attack_result, "attack_land": attack_land})
+                      "attack_result": attack_result, "attack_land": attack_land,
+                      "jump_height_m": who.get("jump_height_m")})
     _grade_receptions(E)
     return {"schema": 1, "clip": clip, "rallies": R, "events": E}
 
