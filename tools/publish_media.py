@@ -13,7 +13,8 @@ these are the only per-touch numbers the pipeline actually computes; there's no 
 anywhere), stats.json, thumb.jpg (one frame, from the middle of the first rally if known, else the
 middle of the video), ball3d_view.html (the same self-contained 3D viewer tools.publish_viewer
 copies into web/ - uploaded here too so the gallery's rally player can embed it without depending
-on that separate deploy).
+on that separate deploy), ball_path.json (per-frame ball x/y, free flights only, pulled from
+ball3d.json when it exists locally - feeds the gallery's standalone minimap).
 """
 from __future__ import annotations
 
@@ -27,6 +28,11 @@ from pathlib import Path
 from core.common import paths
 
 FILES = ["ball3d.mp4", "rallies.json", "touches.json", "stats.json", "ball3d_view.html"]
+# --ignore-times: these change on every republish and must actually go out even when rclone's
+# size/mtime check would call them unchanged (bit us once: a stale ball3d_view.html stayed cached
+# since R2 was serving no Cache-Control before this, and skip-if-unchanged meant it never got a
+# chance to pick the header up either). --header-upload stops that from recurring.
+RCLONE_FLAGS = ["--s3-no-check-bucket", "--ignore-times", "--header-upload", "Cache-Control: no-store"]
 
 
 def _enrich_touches(touches_path: Path, ball3d_path: Path, tmp_dir: Path) -> Path:
@@ -42,6 +48,18 @@ def _enrich_touches(touches_path: Path, ball3d_path: Path, tmp_dir: Path) -> Pat
             t["peak_height_m"] = fl.get("apex_m")
     out = tmp_dir / "touches.json"
     json.dump(touches, open(out, "w"))
+    return out
+
+
+def _ball_path(ball3d_path: Path, tmp_dir: Path) -> Path:
+    """Slim per-frame ball court position (x, y only - the gallery's minimap is top-down), free
+    flights only, same source tools.ball3d_viewer already turns into its 3D view's frames array."""
+    B = json.load(open(ball3d_path))
+    keep = {i for i, f in enumerate(B["flights"]) if f["free_flight"]}
+    path = [[int(k), round(fr["xyz"][0], 2), round(fr["xyz"][1], 2)]
+            for k, fr in sorted(B["frames"].items(), key=lambda kv: int(kv[0])) if fr["flight"] in keep]
+    out = tmp_dir / "ball_path.json"
+    json.dump(path, open(out, "w"))
     return out
 
 
@@ -80,29 +98,34 @@ def main():
         missing = [f for f in FILES if f not in have]
         n_rallies = len(json.load(open(d / "rallies.json"))["rallies"]) if "rallies.json" in have else None
         fps = json.load(open(d / "track.json"))["fps"] if (d / "track.json").exists() else None
-        has_thumb = False
+        has_thumb = has_ball_path = False
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             for f in have:
                 src = d / f
                 if f == "touches.json" and (d / "ball3d.json").exists():
                     src = _enrich_touches(src, d / "ball3d.json", td)
-                subprocess.run(["rclone", "copyto", "--s3-no-check-bucket", str(src), f"r2:{bucket}/clips/{stem}/{f}"],
+                subprocess.run(["rclone", "copyto", *RCLONE_FLAGS, str(src), f"r2:{bucket}/clips/{stem}/{f}"],
                                check=True)
+            if (d / "ball3d.json").exists():
+                bp = _ball_path(d / "ball3d.json", td)
+                subprocess.run(["rclone", "copyto", *RCLONE_FLAGS, str(bp), f"r2:{bucket}/clips/{stem}/ball_path.json"],
+                               check=True)
+                has_ball_path = True
             thumb = _thumbnail(d / "ball3d.mp4", d / "rallies.json", fps, td)
             if thumb:
-                subprocess.run(["rclone", "copyto", "--s3-no-check-bucket", str(thumb),
+                subprocess.run(["rclone", "copyto", *RCLONE_FLAGS, str(thumb),
                                  f"r2:{bucket}/clips/{stem}/thumb.jpg"], check=True)
                 has_thumb = True
         print(f"{stem}: uploaded {have}" + (f"  (missing {missing})" if missing else "")
               + ("" if has_thumb else "  (thumbnail failed)"))
         manifest.append({"stem": stem, "has_rallies": "rallies.json" in have, "has_touches": "touches.json" in have,
-                          "has_stats": "stats.json" in have, "n_rallies": n_rallies, "fps": fps,
+                          "has_stats": "stats.json" in have, "has_ball_path": has_ball_path, "n_rallies": n_rallies, "fps": fps,
                           "has_thumb": has_thumb, "has_viewer": "ball3d_view.html" in have})
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
         json.dump({"clips": manifest}, fh, indent=1)
         tmp = fh.name
-    subprocess.run(["rclone", "copyto", "--s3-no-check-bucket", tmp, f"r2:{bucket}/manifest.json"], check=True)
+    subprocess.run(["rclone", "copyto", *RCLONE_FLAGS, tmp, f"r2:{bucket}/manifest.json"], check=True)
     os.unlink(tmp)
     print(f"\nmanifest.json: {len(manifest)} clip(s)")
 

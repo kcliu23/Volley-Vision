@@ -29,6 +29,57 @@ function fmtDuration(s) {
 // tools/events.py's report(): the two rows a team sees facing the net (4-3-2 at the net, 5-6-1 back).
 const ZONE_ROWS = [[4, 3, 2], [5, 6, 1]];
 
+// standalone court minimap: core/geometry/court.py's LENGTH=18, WIDTH=9, ATTACK=3 (half-length/
+// -width here since xyz is centered on the court). A viewBox of 100x50 matches that 2:1 aspect,
+// so these just rescale meters straight to viewBox units.
+const HALF_L = 9, HALF_W = 4.5, ATTACK_M = 3;
+const BALL_TRAIL_S = 1.5;                // seconds of ball trail behind the current frame
+
+function courtX(x) { return ((x + HALF_L) / (2 * HALF_L)) * 100; }
+function courtY(y) { return ((HALF_W - y) / (2 * HALF_W)) * 100; }
+
+// ballPath (tools/publish_media.py's _ball_path): [frame, x, y], sorted, free flights only.
+function nearestBallPoint(path, frame) {
+  if (!path.length) return null;
+  let lo = 0, hi = path.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (path[mid][0] < frame) lo = mid + 1; else hi = mid;
+  }
+  return Math.abs(path[lo][0] - frame) <= 2 ? lo : null;
+}
+
+function CourtMap({ touches, ballPath, fps, currentFrame, activeTouchIdx, onSeekTouch }) {
+  const idx = nearestBallPoint(ballPath, currentFrame);
+  const ball = idx != null ? ballPath[idx] : null;
+  let trail = [];
+  if (ball) {
+    const maxGapFrames = Math.max(3, BALL_TRAIL_S * fps);
+    let start = idx;
+    while (start > 0 && ball[0] - ballPath[start - 1][0] <= maxGapFrames) start--;
+    trail = ballPath.slice(start, idx + 1);
+  }
+  return (
+    <svg className="court-map" viewBox="-4 -4 108 58" preserveAspectRatio="xMidYMid meet">
+      <rect x="0" y="0" width="100" height="50" className="court-floor" />
+      <line x1="50" y1="0" x2="50" y2="50" className="net-line" />
+      <line x1={courtX(-ATTACK_M)} y1="0" x2={courtX(-ATTACK_M)} y2="50" className="attack-line" />
+      <line x1={courtX(ATTACK_M)} y1="0" x2={courtX(ATTACK_M)} y2="50" className="attack-line" />
+      {trail.length > 1 && (
+        <polyline className="ball-trail" points={trail.map((p) => `${courtX(p[1])},${courtY(p[2])}`).join(" ")} />
+      )}
+      {ball && <circle className="ball-dot" cx={courtX(ball[1])} cy={courtY(ball[2])} r="2.2" />}
+      {touches.map((t, i) => t.xyz ? (
+        <circle key={i} className={`touch-dot kind-${t.kind}${activeTouchIdx === i ? " on" : ""}`}
+          cx={courtX(t.xyz[0])} cy={courtY(t.xyz[1])} r={activeTouchIdx === i ? 3.2 : 2.2}
+          onClick={() => onSeekTouch(t, i)}>
+          <title>{t.kind}{t.toucher?.number != null ? ` #${t.toucher.number}` : ""}</title>
+        </circle>
+      ) : null)}
+    </svg>
+  );
+}
+
 // warn (low positive%) -> good (high): same two colors the rest of the UI already uses for state.
 function heatColor(positive) {
   if (positive == null) return "transparent";
@@ -91,7 +142,7 @@ function PlayerStats({ players }) {
   );
 }
 
-export default function RallyPlayer({ stem, fps, videoUrl, viewerUrl, rallies, touches, stats }) {
+export default function RallyPlayer({ stem, fps, videoUrl, viewerUrl, rallies, touches, stats, ballPath = [] }) {
   const videoRef = useRef(null);
   const iframeRef = useRef(null);
   const fsRef = useRef(null); // fullscreen target: stage + strip + transport, so the bar comes along
@@ -356,6 +407,7 @@ export default function RallyPlayer({ stem, fps, videoUrl, viewerUrl, rallies, t
     rallyTouches = touches.filter((t) => t.frame >= selected.f0 && t.frame <= selected.f1);
   }
   const span = windowEnd - windowStart;
+  const maxRallyS = rallies.length ? Math.max(...rallies.map((r) => (r.f1 - r.f0) / fps)) : 0;
 
   // click anywhere on the strip (not just a mark) to scrub to that time
   function seekToStripPosition(e) {
@@ -491,21 +543,37 @@ export default function RallyPlayer({ stem, fps, videoUrl, viewerUrl, rallies, t
             <h2>Rallies</h2>
             {rallies.length > 0 ? (
               <div className="rallies">
-                {rallies.map((r, i) => (
-                  <button
-                    key={i}
-                    className={`rally-row${selectedIdx === i ? " on" : ""}`}
-                    onClick={() => playRally(i)}
-                  >
-                    <span className="idx">#{i + 1}</span>
-                    <span className="meta">{r.end}{r.winner != null ? ` \u00b7 won by ${r.winner}` : ""}</span>
-                  </button>
-                ))}
+                {rallies.map((r, i) => {
+                  const durS = (r.f1 - r.f0) / fps;
+                  return (
+                    <button
+                      key={i}
+                      className={`rally-row${selectedIdx === i ? " on" : ""}`}
+                      onClick={() => playRally(i)}
+                      title={`${durS.toFixed(1)}s`}
+                    >
+                      <span className="idx">#{i + 1}</span>
+                      <span className="meta">{r.end}{r.winner != null ? ` \u00b7 won by ${r.winner}` : ""}</span>
+                      <span className="dur-bar" style={{ width: `${maxRallyS > 0 ? (durS / maxRallyS) * 100 : 0}%` }} />
+                    </button>
+                  );
+                })}
               </div>
             ) : (
               <div className="empty-note">Video only &mdash; no rally data for this clip.</div>
             )}
           </div>
+
+          {/* standalone minimap (tools/publish_media.py's ball_path.json): unlike the baked
+              --debug overlay (tools/ball3d_video.py's MiniTop), this is click-to-seek and doesn't
+              need the video re-rendered to show up. */}
+          {selected && (
+            <div className="panel">
+              <h2>Court</h2>
+              <CourtMap touches={rallyTouches} ballPath={ballPath} fps={fps} currentFrame={currentFrame}
+                activeTouchIdx={activeTouchIdx} onSeekTouch={seekToTouch} />
+            </div>
+          )}
 
           {/* "crucial moments": every touch in the selected rally, jumpable from either view (or
               with the N key). Height/speed come from the matching ball3d.json flight
@@ -526,6 +594,7 @@ export default function RallyPlayer({ stem, fps, videoUrl, viewerUrl, rallies, t
                     <span className="meta">
                       {t.xyz?.[2] != null ? `${t.xyz[2].toFixed(2)}m` : "\u2013"}
                       {t.speed_mps != null ? ` \u00b7 ${t.speed_mps.toFixed(1)} m/s` : ""}
+                      {t.peak_height_m != null ? ` \u00b7 apex ${t.peak_height_m.toFixed(2)}m` : ""}
                     </span>
                   </button>
                 ))}

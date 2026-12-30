@@ -11,10 +11,11 @@ export default async function ClipPage({ params }) {
   const entry = manifest?.clips.find((c) => c.stem === stem);
   if (!entry) notFound();
 
-  const [rallies, touches, stats] = await Promise.all([
+  const [rallies, touches, stats, ballPath] = await Promise.all([
     entry.has_rallies ? fetchJsonMaybe(`clips/${stem}/rallies.json`) : null,
     entry.has_touches ? fetchJsonMaybe(`clips/${stem}/touches.json`) : null,
     entry.has_stats ? fetchJsonMaybe(`clips/${stem}/stats.json`) : null,
+    entry.has_ball_path ? fetchJsonMaybe(`clips/${stem}/ball_path.json`) : null,
   ]);
 
   return (
@@ -26,6 +27,7 @@ export default async function ClipPage({ params }) {
       rallies={rallies?.rallies ?? []}
       touches={touches?.touches ?? []}
       stats={stats}
+      ballPath={ballPath ?? []}
     />
   );
 }
