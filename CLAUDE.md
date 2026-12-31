@@ -29,10 +29,17 @@ arc-scoping). The chain-solver plan at `~/.claude/plans/noble-humming-turing.md`
 is **already fully shipped** (`core/scene3d/chainsolve.py`, `fit_rally_chain`, `VV_CHAIN_MIN=0`
 default) - don't redo it.
 
+Second overnight round (same night): added a Players show/hide toggle next to the Court panel
+(`f3402d9`); then the user reported dots still floating outside the minimap on the live site -
+root cause was `_player_path()` publishing real outlier ground positions (not a frontend bug: a
+bad pose keypoint/homography divide occasionally puts a player hundreds of meters off court,
+confirmed on `test77` max|x|=412.8m, `test44` max|x|=835.0m), fixed by dropping rows outside the
+minimap's own view bounds (`6474f0d`); `/code-review medium` on that + the toggle then caught a
+real latent gap - finite x with NaN y slipped through the first filter and would have written
+invalid `NaN` JSON - fixed in `e976610`.
+
 **Open / in progress:**
-- `tools/publish_media.py`'s `_player_path()` was fixed to drop player ground-position outliers
-  (a bad pose keypoint/homography divide occasionally puts a player hundreds of meters off court -
-  confirmed on `test77`, `test44`) - commit `6474f0d`, pushed. **Not yet live**: the already-published
+- **Not yet live**: `_player_path()`'s outlier filter is fixed and pushed, but the already-published
   `player_path.json` files on R2 still have the old, unfiltered data, so the bug still shows on the
   hosted gallery until `python -m tools.publish_media` is re-run. That needs `VV_R2_BUCKET` set and
   the user's own rclone R2 credentials (not available to an automated session) - ask the user to
