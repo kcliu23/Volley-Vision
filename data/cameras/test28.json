@@ -2,19 +2,19 @@
  "schema": "vv-camera/1",
  "width": 2622,
  "height": 1206,
- "f": 1831.1401176361048,
+ "f": 1831.158948516251,
  "cx": 1311.0,
  "cy": 603.0,
  "k1": 0.0,
  "rvec": [
-  1.2152787750477416,
-  -1.351256101384205,
-  1.2925359853973515
+  1.2152805851717807,
+  -1.35125459149274,
+  1.2925331011665848
  ],
  "tvec": [
-  -0.1682609131861544,
-  0.24776188666279828,
-  15.482955906851847
+  -0.1682593696298996,
+  0.24776146015762646,
+  15.483074671295311
  ],
  "position_m": [
   -15.305,
@@ -32,7 +32,7 @@
    "far end corner right": 3.9,
    "far attack line left": 2.2,
    "far attack line right": 4.2,
-   "centre line left": 9.0,
+   "centre line left": 9.1,
    "centre line right": 3.2,
    "near attack line left": 2.4,
    "near attack line right": 2.7,
@@ -55,7 +55,7 @@
    0.021
   ]
  },
- "video": "videos/test28.mp4",
+ "video": "videos/test28.MP4",
  "net_height": 2.43,
  "points": {
   "far end corner left": [

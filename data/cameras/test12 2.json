@@ -1,0 +1,192 @@
+{
+ "schema": "vv-camera/1",
+ "width": 2622,
+ "height": 1206,
+ "f": 1808.7417149101414,
+ "cx": 1311.0,
+ "cy": 603.0,
+ "k1": 0.0,
+ "rvec": [
+  1.256063467060749,
+  -1.208026359123698,
+  1.195290073841795
+ ],
+ "tvec": [
+  0.6261246153300626,
+  1.059817953200717,
+  12.121776559323724
+ ],
+ "position_m": [
+  -12.093,
+  0.42,
+  1.424
+ ],
+ "fov_deg": 71.87,
+ "info": {
+  "rms_px": 3.82,
+  "n_points": 5,
+  "n_line_clicks": 24,
+  "fit_k1": false,
+  "residual_px": {
+   "far attack line right": 0.5,
+   "centre line left": 4.8,
+   "centre line right": 3.1,
+   "near attack line left": 1.1,
+   "near attack line right": 0.8
+  },
+  "line_px": {
+   "net tape": 7.4,
+   "net band": 6.5,
+   "left sideline": 1.6,
+   "right sideline": 0.5,
+   "centre line": 5.2,
+   "near attack line": 1.2,
+   "far attack line": 0.8,
+   "far end line": 0.4
+  },
+  "f_std": 25.6,
+  "position_std_m": [
+   0.142,
+   0.075,
+   0.024
+  ]
+ },
+ "video": "videos/test12.mov",
+ "net_height": 2.43,
+ "points": {
+  "far attack line right": [
+   1935.0,
+   730.7
+  ],
+  "centre line left": [
+   732.4,
+   746.4
+  ],
+  "centre line right": [
+   2083.6,
+   777.9
+  ],
+  "near attack line left": [
+   540.1,
+   811.1
+  ],
+  "near attack line right": [
+   2324.8,
+   853.0
+  ]
+ },
+ "line_clicks": {
+  "net tape": [
+   [
+    734.2,
+    389.8
+   ],
+   [
+    2123.8,
+    419.5
+   ],
+   [
+    1505.0,
+    407.3
+   ]
+  ],
+  "net band": [
+   [
+    730.7,
+    527.9
+   ],
+   [
+    2129.1,
+    554.1
+   ],
+   [
+    1354.7,
+    541.9
+   ]
+  ],
+  "left sideline": [
+   [
+    734.2,
+    748.1
+   ],
+   [
+    916.0,
+    690.5
+   ],
+   [
+    513.9,
+    818.1
+   ]
+  ],
+  "right sideline": [
+   [
+    2080.1,
+    776.1
+   ],
+   [
+    1933.3,
+    730.7
+   ],
+   [
+    2319.6,
+    851.3
+   ]
+  ],
+  "centre line": [
+   [
+    1113.5,
+    753.4
+   ],
+   [
+    1748.0,
+    767.4
+   ],
+   [
+    1996.2,
+    765.6
+   ]
+  ],
+  "near attack line": [
+   [
+    700.9,
+    814.6
+   ],
+   [
+    2220.0,
+    851.3
+   ],
+   [
+    2220.0,
+    851.3
+   ]
+  ],
+  "far attack line": [
+   [
+    966.6,
+    709.7
+   ],
+   [
+    1886.1,
+    728.9
+   ],
+   [
+    1513.8,
+    720.2
+   ]
+  ],
+  "far end line": [
+   [
+    992.9,
+    662.5
+   ],
+   [
+    1760.2,
+    678.2
+   ],
+   [
+    1515.5,
+    673.0
+   ]
+  ]
+ }
+}
