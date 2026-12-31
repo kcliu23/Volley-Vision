@@ -42,6 +42,9 @@ FILES = ["ball3d.mp4", "rallies.json", "touches.json", "stats.json", "ball3d_vie
 RCLONE_FLAGS = ["--s3-no-check-bucket", "--ignore-times", "--header-upload", "Cache-Control: no-store"]
 
 
+PLAYER_VIEW_L, PLAYER_VIEW_W = 14, 7  # gallery/app/clip/[stem]/RallyPlayer.js's own VIEW_L/VIEW_W
+
+
 def _player_path(stem: str, output: str, fps: float | None, tmp_dir: Path) -> Path | None:
     """Slim per-frame player court position (x, y, like _ball_path) + jersey number - the same
     core.people.players data tools.ball3d_video's --debug MiniTop already draws for the baked
@@ -62,7 +65,10 @@ def _player_path(stem: str, output: str, fps: float | None, tmp_dir: Path) -> Pa
             continue
         for i, f in enumerate(p.frames):
             x, y = p.ground[i]
-            if not np.isfinite(x):
+            # a bad pose keypoint/homography divide can throw a "ground" position hundreds of
+            # meters off court (seen directly on test77/test44) - drop it rather than publish a
+            # dot the gallery's minimap would draw floating outside its own box.
+            if not np.isfinite(x) or abs(x) > PLAYER_VIEW_L or abs(y) > PLAYER_VIEW_W:
                 continue
             rows.append([int(f), int(p.id), round(float(x), 2), round(float(y), 2)])
     if not rows:
