@@ -40,6 +40,7 @@ def test_player_path_keeps_only_numbered_players_with_a_floor_position(tmp_path,
         _FakePlayer(1001, [10], [[0.0, 0.0]]),                    # unnamed tracker fragment: dropped
         _FakePlayer(4, [10], [[np.nan, np.nan]]),                 # not on the floor this frame: dropped
         _FakePlayer(5, [10], [[412.8, 3.0]]),                     # bad homography/pose outlier: dropped
+        _FakePlayer(6, [10], [[5.0, np.nan]]),                    # finite x, NaN y: dropped too
     ]
     with patch("core.geometry.camera.Camera.load", return_value=object()), \
          patch("core.people.players.load_people", return_value=players):

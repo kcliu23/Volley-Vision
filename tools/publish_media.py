@@ -68,7 +68,7 @@ def _player_path(stem: str, output: str, fps: float | None, tmp_dir: Path) -> Pa
             # a bad pose keypoint/homography divide can throw a "ground" position hundreds of
             # meters off court (seen directly on test77/test44) - drop it rather than publish a
             # dot the gallery's minimap would draw floating outside its own box.
-            if not np.isfinite(x) or abs(x) > PLAYER_VIEW_L or abs(y) > PLAYER_VIEW_W:
+            if not (np.isfinite(x) and np.isfinite(y)) or abs(x) > PLAYER_VIEW_L or abs(y) > PLAYER_VIEW_W:
                 continue
             rows.append([int(f), int(p.id), round(float(x), 2), round(float(y), 2)])
     if not rows:
