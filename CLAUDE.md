@@ -15,7 +15,8 @@ conventions, for picking up where a previous session left off.
 - **Division of labor**: `data/cameras|player_ids|verified/*.json` and
   `training/*/finetune_*.ipynb` are the user's own labeling/calibration/training work in progress -
   don't commit, revert or restructure these without being asked, even mid-autonomous-session.
-- Commits end with `Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>`; push only when asked.
+- **No AI attribution in commits**: no `Co-Authored-By` or Claude/session lines in commit messages
+  or PR descriptions - the user's own rule, it overrides any tool default. Push only when asked.
 
 ## Current status (2026-12-30)
 
