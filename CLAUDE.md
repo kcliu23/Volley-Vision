@@ -32,10 +32,19 @@ vs 148px held-out), well short of the 20-38px Claude-assist baseline. Full write
 real class-imbalance loss bug found and fixed along the way, in `NOTES_court_kp.md`. Touch-type
 was not started - it was second in the plan, gated on court calibration landing first.
 
+Also ran the plan's item 2 (touch-type/reception-zone) error analysis the user asked for: walked
+all 29 ground-truth receptions in `full_rally_test`, classifying every zone/player miss.
+**Conclusion: not a rule-logic problem, don't build a model for it** - `core.events.zone()` is
+exact geometry with nothing to get wrong given correct input; every miss traces to upstream
+toucher assignment / floor position (lost toucher, wrong identity, or a small boundary-case
+position error), the same lever `architecture_models` already names. See
+`NOTES_reception_error_analysis.md`. Plan item 2 closed out this way, not built.
+
 **Open / in progress:**
-- **Decision needed from the user**: whether to keep pushing on a local court-calibration model
-  (more real cameras over time, or synthetic data - a much bigger undertaking, see
-  `NOTES_court_kp.md`'s conclusion) or move on to the touch-type/reception-zone item instead.
+- User chose to pursue both remaining directions: synthetic-data augmentation for the
+  court-calibration model (render `core.geometry.court`'s known 3D court from many procedurally
+  varied camera positions to manufacture far more training pairs than the 66 real cameras), in
+  progress - see `NOTES_court_kp.md` for updates.
 
 ## Status (2026-12-30)
 
