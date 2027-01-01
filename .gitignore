@@ -99,3 +99,4 @@ models/touch_tcn.*
 # iCloud conflict copies
 * [0-9].*
 * [0-9]
+models/rally_finder.joblib
