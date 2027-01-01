@@ -18,7 +18,26 @@ conventions, for picking up where a previous session left off.
 - **No AI attribution in commits**: no `Co-Authored-By` or Claude/session lines in commit messages
   or PR descriptions - the user's own rule, it overrides any tool default. Push only when asked.
 
-## Current status (2026-12-30)
+## Current status (2026-12-31)
+
+Explored closing the two model gaps identified from a walkthrough of the pipeline (see
+`NOTES_court_kp.md`): court calibration (the confirmed gap - no auto-detector existed, only a
+manual click tool) and touch-type/reception-zone accuracy (the weak spot, 65/71% in the
+README). Discovered along the way that court calibration already had a partial answer
+(`tools/calibrate_court.py --claude`, a Claude-vision pre-fill, shipped 2026-12-07 - 20-38px
+median, not a replacement for clicking). Per the user's choice, tried training a dedicated local
+model (`training/court_kp/`) on the clicks already in `data/cameras/*.json` instead of improving
+the Claude-assist path. **Result: not adopted** - it overfits badly at 66 cameras (28px in-sample
+vs 148px held-out), well short of the 20-38px Claude-assist baseline. Full writeup, including a
+real class-imbalance loss bug found and fixed along the way, in `NOTES_court_kp.md`. Touch-type
+was not started - it was second in the plan, gated on court calibration landing first.
+
+**Open / in progress:**
+- **Decision needed from the user**: whether to keep pushing on a local court-calibration model
+  (more real cameras over time, or synthetic data - a much bigger undertaking, see
+  `NOTES_court_kp.md`'s conclusion) or move on to the touch-type/reception-zone item instead.
+
+## Status (2026-12-30)
 
 Recently shipped (see `NOTES_overnight.md` for full detail): the gallery's standalone court
 minimap (`CourtMap` in `gallery/app/clip/[stem]/RallyPlayer.js`) now plots numbered players
