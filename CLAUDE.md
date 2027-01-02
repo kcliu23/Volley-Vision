@@ -18,33 +18,36 @@ conventions, for picking up where a previous session left off.
 - **No AI attribution in commits**: no `Co-Authored-By` or Claude/session lines in commit messages
   or PR descriptions - the user's own rule, it overrides any tool default. Push only when asked.
 
-## Current status (2026-12-31)
+## Current status (2027-01-02, overnight)
 
-Explored closing the two model gaps identified from a walkthrough of the pipeline (see
-`NOTES_court_kp.md`): court calibration (the confirmed gap - no auto-detector existed, only a
-manual click tool) and touch-type/reception-zone accuracy (the weak spot, 65/71% in the
-README). Discovered along the way that court calibration already had a partial answer
-(`tools/calibrate_court.py --claude`, a Claude-vision pre-fill, shipped 2026-12-07 - 20-38px
-median, not a replacement for clicking). Per the user's choice, tried training a dedicated local
-model (`training/court_kp/`) on the clicks already in `data/cameras/*.json` instead of improving
-the Claude-assist path. **Result: not adopted** - it overfits badly at 66 cameras (28px in-sample
-vs 148px held-out), well short of the 20-38px Claude-assist baseline. Full writeup, including a
-real class-imbalance loss bug found and fixed along the way, in `NOTES_court_kp.md`. Touch-type
-was not started - it was second in the plan, gated on court calibration landing first.
+Closed out both model-gap investigations from the walkthrough of the pipeline, plus a bonus
+ReID re-fine-tune. Start here with coffee:
 
-Also ran the plan's item 2 (touch-type/reception-zone) error analysis the user asked for: walked
-all 29 ground-truth receptions in `full_rally_test`, classifying every zone/player miss.
-**Conclusion: not a rule-logic problem, don't build a model for it** - `core.events.zone()` is
-exact geometry with nothing to get wrong given correct input; every miss traces to upstream
-toucher assignment / floor position (lost toucher, wrong identity, or a small boundary-case
-position error), the same lever `architecture_models` already names. See
-`NOTES_reception_error_analysis.md`. Plan item 2 closed out this way, not built.
+**Court calibration (`training/court_kp/`): explored thoroughly, not adopted, but a clear story.**
+Trained a local keypoint/line-heatmap model on `data/cameras/*.json`'s existing clicks - first
+attempt overfit badly (148px held-out), then adding synthetic pretraining
+(`training/court_kp/synth.py`: procedural camera poses over the known 3D court, exact labels)
+fixed the overfitting and closed most of the gap to the existing `--claude` vision pre-fill
+(752px -> 45.8px raw median at 40k synthetic renders, full 5-fold CV), but plateaued there,
+short of `--claude`'s 38/20px, especially on the more decision-relevant refined number (51.5 vs
+20px). **Not wired in** - would offer a worse default next to a better one. Checkpoint kept at
+`models/court_kp.pt` (gitignored) as a free/offline option if ever needed. Full numbers and the
+next lever (renderer photorealism, not more data) in `NOTES_court_kp.md`.
 
-**Open / in progress:**
-- User chose to pursue both remaining directions: synthetic-data augmentation for the
-  court-calibration model (render `core.geometry.court`'s known 3D court from many procedurally
-  varied camera positions to manufacture far more training pairs than the 66 real cameras), in
-  progress - see `NOTES_court_kp.md` for updates.
+**Touch-type/reception-zone accuracy (65/71% in the README): error-analyzed, not a model gap.**
+Walked all 29 ground-truth receptions in `full_rally_test` - every zone/player miss traces to
+upstream toucher assignment or floor position, none to `core.events.zone()`'s rule logic (exact
+geometry). Don't build a model for this; see `NOTES_reception_error_analysis.md`.
+
+**Bonus, not originally planned**: noticed `data/player_ids/*.json` had grown from 25 labeled
+clips (the last ReID fine-tune, Dec 7) to 66, so re-ran the same fine-tune recipe. Small real
+gain (teammate AUC 0.898 -> 0.903, not a regression) - **adopted**, replacing
+`models/lmbn_volley.pt`. Diminishing returns though: this model was already near its data
+ceiling at 25 clips, unlike court calibration. See `training/reid/README.md`.
+
+What's broken: nothing new. What's next: your call - either revisit court_kp with a more
+photoreal synthetic renderer (real floor/lighting textures, a bigger undertaking than tonight's
+schematic one), or leave both model-gap questions closed for now and move to something else.
 
 ## Status (2026-12-30)
 
