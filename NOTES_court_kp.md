@@ -37,22 +37,52 @@ learning precise pixel-level geometry for a specific scene type doesn't have eno
 generalize, however its backbone's generic ImageNet features transfer. 148 px held-out is still
 far short of Claude's 20-38 px, let alone hand calibration's 2-3 px.
 
+**v3/v4/v5** (2026-12-31/2027-01-01, same night, per "try more synthetic samples, see if it
+closes the gap"): `training/court_kp/synth.py` renders `core.geometry.court`'s known 3D court
+from procedurally varied camera poses (position/fov sampled from the real `data/cameras/*.json`
+spread, small look-at/roll jitter), with randomized floor/line colour, noise, blur and an
+occasional distractor curve - not photoreal, but labels come straight from `cam.project()` so
+they're exact, and it's cheap: ~3.7 ms/render. Pretrained on N synthetic renders, then fine-tuned
+on the real per-fold training cameras (same 5-fold CV, same metric), batch 16 for pretrain (fastest
+measured per-sample throughput on MPS: 13.7 ms vs 18.1 ms at batch 8):
+
+| N synthetic | raw median | ref median | unsolved | wall time |
+|---|---|---|---|---|
+| 0 (v2, single split only) | - | ~148 px (direct point err, not solve()) | - | - |
+| 3,000 | 66.2 px | 63.2 px | 16/67 | ~33 min |
+| 12,000 | 53.6 px | 50.6 px | 4/67 | ~70 min |
+| 40,000 | 45.8 px | 51.5 px | 1/67 | ~1h22m |
+
+Synthetic pretraining is a real, large effect (752 -> 45.8 px raw, unsolved 22 -> 1 of 67) - it
+fixes the overfitting v2 found, not just papers over it. But it plateaus: 12k -> 40k (3.3x more
+renders, ~2x more wall time) still improved raw (53.6 -> 45.8) but the more decision-relevant
+"snapped to lines" number didn't (50.6 -> 51.5, flat/noise) - diminishing returns from this
+renderer's fidelity and the current architecture, not from too little synthetic data anymore.
+
 ## Conclusion
 
-**Not adopted.** The dataset (66 cameras, of which only ~53-54 are usable per fold) is too small
-for this approach at any epoch count or learning rate this session tried - more tuning of the
-current design is very unlikely to close a 4-8x gap that's explained by overfitting, not
-underfitting. This is the same "not enough labels yet" pattern as the rally finder (one game,
-34 rallies - see README) and reception zone/receiving player accuracy (see
-[[architecture_models]]), not a one-off.
+**Not adopted as a peer option to `--claude`.** Best result (40k synthetic, final model at
+`models/court_kp.pt`, gitignored like the other local-only weights): 45.8 px raw / 51.5 px
+refined, vs Claude's vision pre-fill's 38 / 20 px (different 35-camera sample, but same metric).
+Meaningfully closer than v1/v2 (752-803 px, unusable) but still clearly behind, especially on the
+refined number - not "genuinely competitive," the bar this session set before wiring anything in.
+Adding it as an extra `--model` flag next to `--claude` in `tools/calibrate_court.py` would offer
+users a worse default alongside a better one for no clear reason, so it isn't wired in.
 
-Left in the repo as a working, documented harness (`training/court_kp/`, `tests/test_court_kp.py`)
-rather than deleted, in case there's a path to more training data later:
-- **More real cameras**: every new `data/cameras/*.json` from normal calibration work adds a
-  training example for free (no extra labeling) - worth re-running this once there are
-  meaningfully more than 66, though it's unclear how many would actually be enough.
-- **Synthetic data**: render the known 3D court (`core.geometry.court`) from many procedurally
-  varied camera positions/lighting - a much bigger undertaking, not attempted here.
+Still useful to know about:
+- **A free, offline alternative**: no per-call API cost or `ANTHROPIC_API_KEY` needed, useful if
+  that ever matters (it hasn't been asked for).
+- **More real cameras** would still help beyond synthetic pretraining - every new
+  `data/cameras/*.json` from normal calibration work is a free additional real fine-tuning
+  example; worth re-checking once there are meaningfully more than today's 66.
+- **Renderer fidelity** is the likely next lever if this is revisited: today's synth.py is
+  schematic (solid floor, painted-style lines, no real textures/shadows/multiple light sources) -
+  closing more of the sim-to-real gap (actual floor photos as textures, more lighting variety)
+  is a bigger undertaking than what was tried here and might push past the plateau.
 
-Not wired into `tools/calibrate_court.py`. The existing `--claude` vision pre-fill remains the
-best automatic starting point for calibration; manual clicking remains the reliable fallback.
+Harness kept in the repo either way (`training/court_kp/`, `tests/test_court_kp.py`,
+`models/court_kp.pt`), same as the chain-solver plan's two earlier rejected experiments - a
+documented dead end is still worth keeping the record of.
+
+The existing `--claude` vision pre-fill remains the best automatic starting point for
+calibration; manual clicking remains the reliable fallback.

@@ -101,8 +101,11 @@ def masked_mse(pred, heat, mask):
     return (per_chan * mask).sum() / mask.sum().clamp(min=1)
 
 
-def train_one(samples: list[Sample], epochs: int, lr: float, batch: int, log=print) -> CourtKPNet:
-    model = CourtKPNet(N_CHANNELS).to(DEVICE)
+def train_one(samples: list[Sample], epochs: int, lr: float, batch: int, log=print,
+              model: CourtKPNet | None = None) -> CourtKPNet:
+    """model: continue training this one (e.g. after synthetic pretraining) instead of a fresh
+    ImageNet-initialised one."""
+    model = model or CourtKPNet(N_CHANNELS).to(DEVICE)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     dl = torch.utils.data.DataLoader(CourtKPDataset(samples, train=True), batch_size=min(batch, len(samples)),
                                       shuffle=True, drop_last=len(samples) > batch)
@@ -199,6 +202,16 @@ def evaluate(model: CourtKPNet, samples: list[Sample], log=print) -> dict:
     return agg
 
 
+def _pretrained_copy(base_state: dict | None) -> CourtKPNet | None:
+    """A fresh model loaded with the synthetic-pretrain weights (None if there's no pretrain),
+    so each fold/final fine-tune starts from the same point rather than sharing one mutated model."""
+    if base_state is None:
+        return None
+    m = CourtKPNet(N_CHANNELS).to(DEVICE)
+    m.load_state_dict(base_state)
+    return m
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--folds", type=int, default=5)
@@ -206,12 +219,24 @@ def main():
     ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--out", default="models/court_kp.pt")
+    ap.add_argument("--synth", type=int, default=0, help="pretrain on this many synthetic renders "
+                     "(training.court_kp.synth) once, shared as the starting point for every fold's "
+                     "real fine-tune, instead of starting each from plain ImageNet weights")
+    ap.add_argument("--synth-epochs", type=int, default=15)
+    ap.add_argument("--synth-batch", type=int, default=16, help="batch 16 measured fastest per-sample on MPS")
     a = ap.parse_args()
 
     samples = load_all()
     print(f"[court_kp] {len(samples)} cameras loaded, device {DEVICE}")
     by_stem = {s.stem: s for s in samples}
     folds = kfold(list(by_stem), max(a.folds, 1))
+
+    base_state = None
+    if a.synth:
+        from training.court_kp.synth import make_samples
+        synth = make_samples(a.synth)
+        print(f"[court_kp] synthetic pretrain: {len(synth)} renders, {a.synth_epochs} epochs")
+        base_state = train_one(synth, a.synth_epochs, a.lr, a.synth_batch).state_dict()
 
     t0 = time.time()
     agg = {"raw": [], "ref": []}
@@ -220,12 +245,12 @@ def main():
             train_s = [by_stem[s] for s in by_stem if s not in held]
             val_s = [by_stem[s] for s in held]
             print(f"[court_kp] fold {i + 1}/{a.folds}: {len(train_s)} train, {len(val_s)} val")
-            model = train_one(train_s, a.epochs, a.lr, a.batch)
+            model = train_one(train_s, a.epochs, a.lr, a.batch, model=_pretrained_copy(base_state))
             fold_agg = evaluate(model, val_s)
             agg["raw"] += fold_agg["raw"]
             agg["ref"] += fold_agg["ref"]
     else:
-        fold_agg = evaluate(train_one(samples, a.epochs, a.lr, a.batch), samples)
+        fold_agg = evaluate(train_one(samples, a.epochs, a.lr, a.batch, model=_pretrained_copy(base_state)), samples)
         agg["raw"] += fold_agg["raw"]
         agg["ref"] += fold_agg["ref"]
 
@@ -236,7 +261,7 @@ def main():
                   f"| under 25 px: {int((v < 25).sum())} of {len(v)} ({np.isnan(v).sum()} unsolved)")
     print(f"[court_kp] {time.time() - t0:.0f}s total")
 
-    final = train_one(samples, a.epochs, a.lr, a.batch)
+    final = train_one(samples, a.epochs, a.lr, a.batch, model=_pretrained_copy(base_state))
     torch.save({"state_dict": final.state_dict(), "channels": CHANNELS, "net_in": NET_IN, "stride": STRIDE}, a.out)
     print(f"[court_kp] final model (trained on all {len(samples)} cameras) -> {a.out}")
 
