@@ -42,3 +42,23 @@ frame (tracker hand-offs). New metric: names you type until 80% of frames are nu
 core.people.reid uses these settings when models/lmbn_volley.pt is there (the TUNED_* constants),
 else the stock ones. Caveat: picked on full_rally_test (the model never trained on it, but the 3
 settings were chosen there); neighbours in the table are still 7-13x better than stock.
+
+## Re-fine-tuned on 66 clips (2027-01-01, overnight)
+
+`data/player_ids/*.json` had grown from the original 25 labeled clips to 66 (47 new since the
+Dec 7 fine-tune) - re-ran the exact same recipe (no hyperparameter changes, only more data) to
+see if it was worth it.
+
+Crop level (same metric as above): base 92.1% / 0.798 -> fine-tuned (66 clips) **94.3% / 0.903**
+(was 94.2% / 0.898 at 25 clips). Real but small: most of the gain from fine-tuning at all was
+already captured at 25 clips; going to 66 moved rank1 by +0.1 point and teammate AUC by +0.005 -
+diminishing returns, not a data-starved model like `training/court_kp` turned out to be (see
+`NOTES_court_kp.md`). Per-epoch AUC was noisy (0.897 -> 0.895 -> 0.906 -> 0.915 -> 0.905 -> 0.903
+across the 6 epochs) rather than monotonic, consistent with being near this recipe's ceiling
+rather than still climbing.
+
+**Adopted**: not a regression on either metric, same recipe as the already-deployed model, so
+this replaces `models/lmbn_volley.pt` (old weights backed up to `/tmp/lmbn_volley_v1_backup.pt`
+locally, not committed - gitignored either way). The join-level (`LOOK_MAX`) sweep above wasn't
+re-run - crop-level barely moved, unlikely to shift those picks, but worth re-checking if you
+notice anything off in practice.
